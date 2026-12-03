@@ -30,15 +30,6 @@
         </div>
 
         <div class="card">
-          <h3 class="card__title">Aparência</h3>
-          <p class="desc">Alternar entre modo claro e escuro. Vale só para este aparelho.</p>
-          <div class="segmented">
-            <button data-tema="claro" class="${s.tema !== 'escuro' ? 'is-active' : ''}">${icon('sun', 'i-sm')}Claro</button>
-            <button data-tema="escuro" class="${s.tema === 'escuro' ? 'is-active' : ''}">${icon('moon', 'i-sm')}Escuro</button>
-          </div>
-        </div>
-
-        <div class="card">
           <h3 class="card__title">Preferências de Exibição</h3>
           <p class="desc">Valem só para este aparelho.</p>
           ${toggle('mostrarAlertas', 'Mostrar estoque baixo no painel', s.mostrarAlertas)}
@@ -70,7 +61,6 @@
 
     const $ = (sel) => root.querySelector(sel);
     $('[data-obra]').addEventListener('change', (e) => { Store.salvarSettings({ obraNome: e.target.value.trim() || 'Minha Obra' }); toast('Nome da obra salvo.'); });
-    root.querySelectorAll('[data-tema]').forEach((b) => b.addEventListener('click', () => Store.salvarSettings({ tema: b.dataset.tema })));
     root.querySelectorAll('[data-toggle]').forEach((c) => c.addEventListener('change', () => Store.salvarSettings({ [c.dataset.toggle]: c.checked })));
     $('[data-min]').addEventListener('change', (e) => Store.salvarSettings({ estoqueMinimoPadrao: Math.max(0, Number(e.target.value) || 0) }));
     $('[data-lembrete]').addEventListener('change', (e) => Store.salvarSettings({ lembreteBackup: Math.max(0, parseInt(e.target.value, 10) || 0) }));

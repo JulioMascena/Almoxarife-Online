@@ -33,7 +33,10 @@
     check: '<path d="m4.5 12.75 6 6 9-13.5"/>',
     logout: '<path d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15M12 9l-3 3m0 0 3 3m-3-3h12.75"/>',
     user: '<circle cx="12" cy="7.5" r="3.75"/><path d="M4.5 20.25a7.5 7.5 0 0 1 15 0"/>',
+    capacete: '<path d="M3 16.5h18v2.25H3zM5.25 16.5V13a6.75 6.75 0 0 1 13.5 0v3.5M9.75 7v5.25M14.25 7v5.25"/>',
+    colher: '<path d="m14.5 9.5 3.2 3.2a1.6 1.6 0 0 0 2.25-2.25l-3.2-3.2a1.6 1.6 0 1 0-2.25 2.25ZM15.6 10.6l-2.8 2.8M12.8 13.4 4 15l5.1-8.1 6.4 8.1L4 15"/>',
     clock: '<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3 2.25"/>',
+    calendario: '<rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3.5v4m8-4v4m-8 6h2m4 0h2m-8 3h2"/>',
     warehouse: '<path d="M2.25 21h19.5M3.75 21V8.25L12 3.75l8.25 4.5V21M7.5 21v-8.25h9V21M7.5 16.5h9"/>',
   };
 
@@ -88,6 +91,8 @@
     modalStack.push(api);
     const first = wrap.querySelector('.modal__body input:not([type=hidden]):not([type=color]), .modal__body select, .modal__body textarea');
     if (first) setTimeout(() => first.focus(), 30);
+    ligarCalendarios(wrap);
+    ligarCamposHora(wrap);
     if (onMount) onMount(wrap, close);
     return api;
   }
@@ -192,6 +197,161 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function ligarBuscaCards(root) {
+    const busca = root.querySelector('[data-busca-cards]');
+    const cards = root.querySelectorAll('[data-texto-busca]');
+    if (!busca || !cards.length) return;
+    const vazio = root.querySelector('[data-sem-resultados]');
+    const normalizar = (texto) => texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+    busca.addEventListener('input', () => {
+      const termo = normalizar(busca.value);
+      let encontrou = false;
+      cards.forEach((card) => {
+        card.hidden = !normalizar(card.dataset.textoBusca).includes(termo);
+        encontrou ||= !card.hidden;
+      });
+      vazio.hidden = encontrou;
+    });
+  }
+
+  function calendario({ inicio = '', fim = '', intervalo = false, obrigatorio = false } = {}) {
+    return `<div class="calendario" data-calendario data-intervalo="${intervalo}" data-obrigatorio="${obrigatorio}">
+      <input type="hidden" name="${intervalo ? 'inicio' : 'data'}" value="${esc(inicio)}" data-inicio>
+      ${intervalo ? `<input type="hidden" name="fim" value="${esc(fim)}" data-fim>` : ''}
+      <button type="button" class="btn btn-outline calendario__gatilho" aria-haspopup="dialog" data-abrir-calendario>
+        ${icon('calendario', 'i-sm')}<span data-rotulo-calendario></span>
+      </button>
+      <div class="calendario__painel" popover role="dialog" aria-label="${intervalo ? 'Escolher período' : 'Escolher data'}" data-painel-calendario></div>
+    </div>`;
+  }
+
+  function ligarCalendarios(root) {
+    root.querySelectorAll('[data-calendario]').forEach((campo) => {
+      const intervalo = campo.dataset.intervalo === 'true';
+      const obrigatorio = campo.dataset.obrigatorio === 'true';
+      const inicio = campo.querySelector('[data-inicio]');
+      const fim = campo.querySelector('[data-fim]');
+      const gatilho = campo.querySelector('[data-abrir-calendario]');
+      const painel = campo.querySelector('[data-painel-calendario]');
+      const formatoMes = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+      let mes, primeira = '';
+
+      function atualizarRotulo() {
+        const texto = inicio.value && fim?.value ? `${data(inicio.value)} a ${data(fim.value)}`
+          : inicio.value ? (intervalo ? 'De ' : '') + data(inicio.value)
+          : fim?.value ? 'Até ' + data(fim.value) : intervalo ? 'Período' : 'Data';
+        gatilho.querySelector('[data-rotulo-calendario]').textContent = texto;
+        gatilho.setAttribute('aria-label', `${intervalo ? 'Escolher período' : 'Escolher data'}: ${texto}`);
+        gatilho.classList.toggle('calendario__gatilho--vazio', !inicio.value && !fim?.value);
+      }
+
+      function desenhar() {
+        const ano = mes.getFullYear(), numero = mes.getMonth();
+        const diasDoMes = new Date(ano, numero + 1, 0).getDate();
+        const de = primeira || inicio.value, ate = primeira ? '' : fim?.value;
+        const prefixo = `${String(ano).padStart(4, '0')}-${String(numero + 1).padStart(2, '0')}-`;
+        const dias = Array.from({ length: 42 }, (_, i) => {
+          const dia = i - mes.getDay() + 1;
+          if (dia < 1 || dia > diasDoMes) return '<span></span>';
+          const iso = prefixo + String(dia).padStart(2, '0');
+          const extremo = iso === de || iso === ate;
+          return `<button type="button" data-dia="${iso}" aria-label="${data(iso)}" aria-pressed="${extremo}" class="${de && ate && iso >= de && iso <= ate ? 'no-periodo' : ''}">${dia}</button>`;
+        }).join('');
+        painel.innerHTML = `
+          <div class="calendario__cabeca">
+            <button type="button" class="icon-btn" data-mes="-1" aria-label="Mês anterior">‹</button>
+            <strong>${formatoMes.format(mes)}</strong>
+            <button type="button" class="icon-btn" data-mes="1" aria-label="Próximo mês">›</button>
+          </div>
+          ${intervalo ? `<p role="status" class="muted">${primeira ? 'Escolha o fim do período' : 'Escolha o início do período'}</p>` : ''}
+          <div class="calendario__grade"><span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>${dias}</div>
+          ${intervalo ? `<div class="calendario__acoes">
+            ${primeira && !obrigatorio ? '<button type="button" class="btn btn-ghost btn-sm" data-limite="inicio">Só a partir desta data</button><button type="button" class="btn btn-ghost btn-sm" data-limite="fim">Só até esta data</button>' : ''}
+            ${!obrigatorio && (inicio.value || fim?.value) ? '<button type="button" class="btn btn-ghost btn-sm" data-limite="limpar">Limpar período</button>' : ''}
+          </div>` : ''}`;
+      }
+
+      function selecionar(de, ate = '') {
+        inicio.value = de;
+        if (fim) fim.value = ate;
+        painel.hidePopover();
+        atualizarRotulo();
+        gatilho.focus();
+        if (intervalo) campo.dispatchEvent(new CustomEvent('periodoalterado', { bubbles: true, detail: { inicio: de, fim: ate } }));
+        else {
+          inicio.dispatchEvent(new Event('input', { bubbles: true }));
+          inicio.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+
+      gatilho.addEventListener('click', () => {
+        if (painel.matches(':popover-open')) { painel.hidePopover(); return; }
+        const [ano, numero] = (inicio.value || fim?.value || Store.hoje()).split('-').map(Number);
+        mes = new Date(ano, numero - 1, 1);
+        primeira = '';
+        desenhar();
+        painel.showPopover();
+        const alvo = gatilho.getBoundingClientRect();
+        painel.style.left = Math.max(8, Math.min(alvo.left, document.documentElement.clientWidth - painel.offsetWidth - 8)) + 'px';
+        painel.style.top = Math.max(8, Math.min(alvo.bottom + 6, window.innerHeight - painel.offsetHeight - 8)) + 'px';
+        (painel.querySelector('[aria-pressed="true"]') || painel.querySelector('[data-dia]'))?.focus();
+      });
+      painel.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        painel.hidePopover();
+        gatilho.focus();
+      });
+      painel.addEventListener('click', (e) => {
+        const botao = e.target.closest('button');
+        if (!botao) return;
+        const { dia, mes: direcao, limite } = botao.dataset;
+        if (direcao) {
+          mes.setMonth(mes.getMonth() + Number(direcao));
+          desenhar();
+          painel.querySelector(`[data-mes="${direcao}"]`).focus();
+        } else if (dia && !intervalo) selecionar(dia);
+        else if (dia && primeira) selecionar(...[primeira, dia].sort());
+        else if (dia) {
+          primeira = dia;
+          desenhar();
+          painel.querySelector(`[data-dia="${dia}"]`).focus();
+        } else if (limite === 'inicio') selecionar(primeira);
+        else if (limite === 'fim') selecionar('', primeira);
+        else if (limite === 'limpar') selecionar('');
+      });
+      inicio.addEventListener('change', atualizarRotulo);
+      atualizarRotulo();
+    });
+  }
+
+  function ligarSeletoresDeFiltro(root) {
+    root.querySelectorAll('.filter-toolbar select').forEach((select) => {
+      if (select.options[0]?.value !== '') return;
+      const atualizar = () => select.classList.toggle('select--vazio', !select.value);
+      atualizar();
+      select.addEventListener('change', atualizar);
+    });
+  }
+
+  function campoHora(id, valor) {
+    return `<input class="input" id="${esc(id)}" name="hora" type="text" inputmode="numeric" autocomplete="off"
+      value="${esc(valor)}" placeholder="HH:mm" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+      title="Hora no formato 24h, entre 00:00 e 23:59" required data-hora-24>`;
+  }
+
+  function ligarCamposHora(root) {
+    root.querySelectorAll('[data-hora-24]').forEach((input) => {
+      input.addEventListener('input', () => {
+        const digitos = input.value.replace(/\D/g, '').slice(0, 4);
+        const hora = digitos.length > 2 ? digitos.slice(0, 2) + ':' + digitos.slice(2) : digitos;
+        if (input.value !== hora) input.value = hora;
+      });
+      input.addEventListener('invalid', () => { input.setCustomValidity('Informe uma hora entre 00:00 e 23:59.'); });
+      input.addEventListener('input', () => { input.setCustomValidity(''); });
+    });
+  }
+
   window.Pages = window.Pages || {};
-  window.UI = { icon, esc, num, data, hora, MESES, openModal, closeModals: () => [...modalStack].reverse().forEach((m) => m.close()), confirm, toast, bars, vchart, empty, badgeEstoque, catBadge, movItem, download };
+  window.UI = { icon, esc, num, data, hora, MESES, openModal, closeModals: () => [...modalStack].reverse().forEach((m) => m.close()), confirm, toast, bars, vchart, empty, badgeEstoque, catBadge, movItem, download, ligarBuscaCards, calendario, ligarCalendarios, ligarSeletoresDeFiltro, campoHora, ligarCamposHora };
 })();

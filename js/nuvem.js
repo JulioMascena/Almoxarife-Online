@@ -321,6 +321,28 @@
   }
   function pararDeOuvir() { while (desligar.length) { try { desligar.pop()(); } catch (e) { /* já desligado */ } } }
 
+  async function lerMovimentos(id, inicio, fim) {
+    let consulta = baseDados(id).collection('movimentos');
+    if (inicio) consulta = consulta.where(firebase.firestore.FieldPath.documentId(), '>=', inicio.slice(0, 7));
+    if (fim) consulta = consulta.where(firebase.firestore.FieldPath.documentId(), '<=', fim.slice(0, 7));
+    const snap = await consulta.get({ source: 'server' });
+    return snap.docs.flatMap((d) => d.data().itens || []);
+  }
+
+  async function lerResumoObra(id) {
+    const base = baseDados(id);
+    const servidor = { source: 'server' };
+    const [produtos, config, movimentos] = await Promise.all([
+      base.collection('produtos').get(servidor),
+      base.collection('config').doc('geral').get(servidor),
+      lerMovimentos(id),
+    ]);
+    return {
+      ...Store.resumirEstoque(produtos.docs.map((d) => d.data()), config.data()?.estoqueMinimoPadrao ?? 5),
+      ultima: Store.ultimaMovimentacao(movimentos),
+    };
+  }
+
   function sincronizarNomesEmpresas(empresas, obras) {
     if (!status.online) return;
     const porId = new Map(empresas.filter((e) => !e.excluindo).map((e) => [e.id, e.nome]));
@@ -413,7 +435,7 @@
     obraAtual, ouvirObras, pararObras, criarObra, salvarObra, excluirObra, alterarAcesso, podeGerenciarAcessos,
     get perfil() { return perfil; },
     iniciar, entrar, criarAcesso, reenviarVerificacao, redefinirSenha, conferirAcesso, aoMudarLogin, sair,
-    ouvir, pararDeOuvir, enviar, substituirTudo, sincronizarNomesEmpresas, sincronizarNomeResponsavel,
+    ouvir, pararDeOuvir, enviar, substituirTudo, lerMovimentos, lerResumoObra, sincronizarNomesEmpresas, sincronizarNomeResponsavel,
     status, aoMudarStatus: (fn) => ouvintesStatus.push(fn),
   };
 })();

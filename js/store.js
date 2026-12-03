@@ -202,6 +202,7 @@
     try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch (e) { return {}; }
   }
   function salvarPrefs() {
+    if (window.App?.previa) return;
     const p = {};
     Object.keys(state.settings).forEach((k) => { if (!COMPARTILHADAS.includes(k)) p[k] = state.settings[k]; });
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (e) { /* ignora */ }
@@ -220,7 +221,7 @@
     salvarPrefs();
     const lote = ops;
     ops = [];
-    if (window.Nuvem) Nuvem.enviar(lote).catch(() => {});
+    if (window.Nuvem && !window.App?.previa) Nuvem.enviar(lote).catch(() => {});
     avisar('local');
   }
 
@@ -260,15 +261,33 @@
   const local = (id) => byId(state.locais, id);
   const funcionario = (id) => byId(state.funcionarios, id);
 
-  function minimoDe(p) {
-    return p.minimo === null || p.minimo === undefined || p.minimo === '' ? Number(state.settings.estoqueMinimoPadrao) || 0 : Number(p.minimo);
+  function minimoDe(p, minimoPadrao = state.settings.estoqueMinimoPadrao) {
+    return p.minimo === null || p.minimo === undefined || p.minimo === '' ? Number(minimoPadrao) || 0 : Number(p.minimo);
   }
-  function statusEstoque(p) {
+  function statusEstoque(p, minimoPadrao) {
     if (p.quantidade <= 0) return 'zerado';
-    if (p.quantidade <= minimoDe(p)) return 'baixo';
+    if (p.quantidade <= minimoDe(p, minimoPadrao)) return 'baixo';
     return 'ok';
   }
   const estoqueBaixo = () => state.produtos.filter((p) => statusEstoque(p) !== 'ok');
+
+  function resumirEstoque(produtos, minimoPadrao) {
+    let zerados = 0, baixos = 0;
+    for (const produto of produtos) {
+      const situacao = statusEstoque(produto, minimoPadrao);
+      if (situacao === 'zerado') zerados++;
+      if (situacao === 'baixo') baixos++;
+    }
+    return { zerados, baixos };
+  }
+
+  function ultimaMovimentacao(movimentos) {
+    let ultima = null;
+    for (const mov of movimentos) {
+      if (mov.data && ['entrada', 'saida', 'ajuste'].includes(mov.tipo) && (!ultima || compararMov(mov, ultima) < 0)) ultima = mov;
+    }
+    return ultima;
+  }
 
   function noPeriodo(m, de, ate) {
     if (de && m.data < de) return false;
@@ -516,6 +535,7 @@
   }
   /* Troca todos os dados da obra (para todos os aparelhos) */
   function trocarTudo(novo) {
+    if (window.App?.previa) return Promise.reject(new Error('Gravações bloqueadas na prévia.'));
     const antigo = state;
     state = novo;
     salvarPrefs();
@@ -547,7 +567,7 @@
     TIPOS_LOCAL, STATUS_LOCAL, TIPOS_MOV, UNIDADES, CORES, FUNCOES,
     load, aplicarRemoto, get state() { return state; }, onChange: (fn) => listeners.push(fn),
     uid, hoje, horaAgora, horaDe, compararMov,
-    categoria, produto, local, funcionario, nomeLocal, minimoDe, statusEstoque, estoqueBaixo, noPeriodo,
+    categoria, produto, local, funcionario, nomeLocal, minimoDe, statusEstoque, estoqueBaixo, resumirEstoque, ultimaMovimentacao, noPeriodo,
     saidasPorLocal, saidasPorFuncionario, produtosPorCategoria, resumoProduto, podeDesfazer,
     salvarCategoria, excluirCategoria, salvarProduto, excluirProduto, registrarMov, registrarLote, excluirMov,
     salvarLocal, criarLocaisEmLote, excluirLocal, salvarFuncionario, excluirFuncionario, salvarSettings, substituirTudo, resetarExemplo, apagarTudo, marcarBackupFeito,

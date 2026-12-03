@@ -7,9 +7,17 @@
   <meta name="description" content="Controle de estoque do almoxarifado da obra: produtos, categorias, locais da obra e relatórios.">
   <link rel="icon" type="image/png" href="imgs/plumb_icone_transparente.png">
   <link rel="preload" href="fonts/oxanium/Oxanium-Variable.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="css/styles.css?v=25">
+  <link rel="stylesheet" href="css/styles.css?v=49">
   <script>
-    try { var p = new URLSearchParams(location.search); var o = p.get('obra') || (p.get('demo') === '1' ? 'teste' : 'principal'); var k = (p.get('demo') === '1' ? 'almoxarife:demo:prefs' : 'almoxarife:prefs') + (o === 'principal' ? '' : ':' + o); var s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.tema === 'escuro') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}
+    try {
+      const p = new URLSearchParams(location.search);
+      const demo = p.get('demo') === '1';
+      const prefixo = demo ? 'almoxarife:demo' : 'almoxarife';
+      const obra = p.get('obra') || (demo ? 'teste' : 'principal');
+      const preferencias = prefixo + ':prefs' + (obra === 'principal' ? '' : ':' + obra);
+      const tema = localStorage.getItem(prefixo + ':tema') || JSON.parse(localStorage.getItem(preferencias) || '{}').tema;
+      document.documentElement.dataset.theme = tema === 'escuro' ? 'dark' : 'light';
+    } catch (e) {}
   </script>
 </head>
 <body>
@@ -17,23 +25,24 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="js/store.js?v=24"></script>
-  <script src="js/ui.js?v=25"></script>
-  <script src="js/nuvem.js?v=26"></script>
+  <script src="js/store.js?v=35"></script>
+  <script src="js/ui.js?v=46"></script>
+  <script src="js/nuvem.js?v=47"></script>
   <script src="js/fuzzy.js?v=17"></script>
-  <script src="js/lote.js?v=17"></script>
-  <script src="js/pages/painel.js?v=17"></script>
-  <script src="js/pages/produtos.js?v=22"></script>
-  <script src="js/pages/produto-detalhe.js?v=17"></script>
-  <script src="js/pages/categorias.js?v=22"></script>
-  <script src="js/pages/locais.js?v=22"></script>
-  <script src="js/pages/funcionarios.js?v=22"></script>
-  <script src="js/pages/historico.js?v=22"></script>
-  <script src="js/pages/relatorios.js?v=22"></script>
-  <script src="js/pages/configuracoes.js?v=26"></script>
-  <script src="js/pages/empresas.js?v=26"></script>
-  <script src="js/pages/obras.js?v=26"></script>
-  <script src="js/demo.js?v=26"></script>
-  <script src="js/app.js?v=26"></script>
+  <script src="js/lote.js?v=48"></script>
+  <script src="js/pages/painel.js?v=47"></script>
+  <script src="js/pages/produtos.js?v=47"></script>
+  <script src="js/pages/produto-detalhe.js?v=29"></script>
+  <script src="js/pages/categorias.js?v=38"></script>
+  <script src="js/pages/locais.js?v=45"></script>
+  <script src="js/pages/funcionarios.js?v=45"></script>
+  <script src="js/pages/historico.js?v=47"></script>
+  <script src="js/pages/relatorios.js?v=45"></script>
+  <script src="js/pages/configuracoes.js?v=28"></script>
+  <script src="js/pages/empresas.js?v=39"></script>
+  <script src="js/pages/obras.js?v=45"></script>
+  <script src="js/demo.js?v=47"></script>
+  <script src="js/pages/contexto.js?v=47"></script>
+  <script src="js/app.js?v=47"></script>
 </body>
 </html>

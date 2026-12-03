@@ -130,6 +130,11 @@
       } else await Store.substituirTudo(obras[obraAtual].dados);
       fn('pronto');
     },
+    lerMovimentos: async (id) => obras[id].dados.movimentos,
+    lerResumoObra: async (id) => {
+      const { produtos, settings, movimentos } = obras[id].dados;
+      return { ...Store.resumirEstoque(produtos, settings.estoqueMinimoPadrao ?? 5), ultima: Store.ultimaMovimentacao(movimentos) };
+    },
     enviar: async () => {
       obras[obraAtual].dados = Store.state;
       obras[obraAtual].nome = Store.state.settings.obraNome;
