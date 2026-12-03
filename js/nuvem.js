@@ -372,7 +372,42 @@
   const limpar = (o) => JSON.parse(JSON.stringify(o));
   const mesDe = (m) => String(m.data || '').slice(0, 7) || 'sem-data';
 
-  /* ops: lista de { t: 'set'|'update'|'inc'|'del'|'movAdd'|'movDel'|'config', ... } */
+  async function alterarMovimento(original, campos) {
+    if (!status.online) throw new Error('Conecte-se à internet para alterar o lançamento.');
+    const base = baseDados();
+    const origem = base.collection('movimentos').doc(mesDe(original));
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(origem);
+      const itens = snap.data()?.itens || [];
+      const atual = itens.find((m) => m.id === original.id);
+      if (!atual || ['data', 'hora', 'obs'].some((k) => original[k] !== atual[k])) {
+        throw new Error('O lançamento mudou. Atualize o histórico e tente novamente.');
+      }
+      if (!['entrada', 'saida', 'ajuste'].includes(atual.tipo)) throw new Error('Este lançamento não pode ser alterado.');
+      const restantes = itens.filter((m) => m.id !== atual.id);
+      if (!campos) {
+        const ref = base.collection('produtos').doc(atual.produtoId);
+        const produto = await tx.get(ref);
+        if (!produto.exists) throw new Error('Produto não encontrado.');
+        const delta = atual.tipo === 'saida' ? atual.quantidade : -atual.quantidade;
+        if (produto.data().quantidade + delta < 0) throw new Error('Não dá para desfazer: o estoque ficaria negativo.');
+        tx.update(ref, { quantidade: FV.increment(delta) });
+      } else {
+        const novo = { ...atual, ...campos };
+        if (mesDe(novo) === origem.id) {
+          tx.update(origem, { itens: itens.map((m) => m.id === atual.id ? novo : m) });
+          return;
+        }
+        const destino = base.collection('movimentos').doc(mesDe(novo));
+        const outroMes = await tx.get(destino);
+        const outros = outroMes.data()?.itens || [];
+        tx.set(destino, { itens: [...outros, novo] }, { merge: true });
+      }
+      tx.update(origem, { itens: restantes });
+    });
+  }
+
+  /* ops: lista de { t: 'set'|'update'|'inc'|'del'|'movAdd'|'config', ... } */
   function enviar(ops) {
     if (!ops.length || !db) return Promise.resolve();
     const base = baseDados();
@@ -387,7 +422,6 @@
       else if (op.t === 'inc') lote.set(ref, { [op.campo]: FV.increment(op.valor) }, { merge: true });
       else if (op.t === 'del') lote.delete(ref);
       else if (op.t === 'movAdd') lote.set(base.collection('movimentos').doc(mesDe(op.mov)), { itens: FV.arrayUnion(limpar(op.mov)) }, { merge: true });
-      else if (op.t === 'movDel') lote.set(base.collection('movimentos').doc(mesDe(op.mov)), { itens: FV.arrayRemove(limpar(op.mov)) }, { merge: true });
       else if (op.t === 'config') {
         lote.set(base.collection('config').doc('geral'), limpar(op.dados), { merge: true });
         if (podeGerenciarObra(catalogoObras.find((o) => o.id === obraAtual)) && op.dados.obraNome !== undefined) lote.update(db.collection('obras').doc(obraAtual), { nome: op.dados.obraNome });
@@ -435,7 +469,7 @@
     obraAtual, ouvirObras, pararObras, criarObra, salvarObra, excluirObra, alterarAcesso, podeGerenciarAcessos,
     get perfil() { return perfil; },
     iniciar, entrar, criarAcesso, reenviarVerificacao, redefinirSenha, conferirAcesso, aoMudarLogin, sair,
-    ouvir, pararDeOuvir, enviar, substituirTudo, lerMovimentos, lerResumoObra, sincronizarNomesEmpresas, sincronizarNomeResponsavel,
+    ouvir, pararDeOuvir, enviar, substituirTudo, lerMovimentos, lerResumoObra, sincronizarNomesEmpresas, sincronizarNomeResponsavel, alterarMovimento,
     status, aoMudarStatus: (fn) => ouvintesStatus.push(fn),
   };
 })();

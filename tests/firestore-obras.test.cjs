@@ -62,6 +62,11 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
         return col;
       },
       enablePersistence: async () => {},
+      runTransaction: (fn) => database.runTransaction((tx) => fn({
+        get: (ref) => tx.get(ref),
+        update: (ref, data) => tx.update(ref, native(data)),
+        set: (ref, data, opts) => tx.set(ref, native(data), native(opts)),
+      })),
       batch: () => {
         const batch = database.batch();
         return {
@@ -129,6 +134,16 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
       });
     });
     a.Nuvem.pararDeOuvir();
+    const [originalMov] = await a.Nuvem.lerMovimentos(aId, '2026-11-01', '2026-11-30');
+    await a.Nuvem.alterarMovimento(originalMov, { data: '2026-12-01', hora: '08:00', obs: 'Corrigido' });
+    await assert.rejects(a.Nuvem.alterarMovimento(originalMov, null), /mudou/);
+    const [corrigido] = await a.Nuvem.lerMovimentos(aId, '2026-12-01', '2026-12-31');
+    assert.equal(corrigido.obs, 'Corrigido');
+    assert.equal((await a.Nuvem.lerMovimentos(aId, '2026-11-01', '2026-11-30')).length, 0);
+    assert.equal((await getDoc(doc(owner, `obras/${aId}/produtos/material`))).data().quantidade, 10);
+    await a.Nuvem.alterarMovimento(corrigido, null);
+    assert.equal((await getDoc(doc(owner, `obras/${aId}/produtos/material`))).data().quantidade, 12);
+    await a.Nuvem.enviar([{ t: 'inc', col: 'produtos', id: 'material', campo: 'quantidade', valor: -2 }, { t: 'movAdd', mov: originalMov }]);
     await a.Nuvem.substituirTudo({ produtos: [{ id: 'material' }], movimentos: [{ data: '2026-11-20' }] }, { categorias: [], produtos: [], funcionarios: [], locais: [], movimentos: [], settings: { obraNome: 'Obra A restaurada', estoqueMinimoPadrao: 5 } });
     assert.equal((await getDoc(doc(owner, `obras/${aId}/produtos/material`))).exists(), false);
     assert.equal((await getDoc(doc(owner, `obras/${bId}/produtos/material`))).data().quantidade, 4);

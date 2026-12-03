@@ -144,7 +144,7 @@
       wide: true,
       body: `<div data-detalhe>${corpo(p)}</div>`,
       footer: `
-        <button class="btn btn-outline" data-act="editar" style="margin-right:auto">${icon('edit', 'i-sm')}Editar</button>
+        <button class="icon-btn" data-act="editar" aria-label="Editar produto" title="Editar produto">${icon('edit', 'i-sm')}</button>
         <button class="btn btn-outline" data-act="entrada">${icon('in', 'i-sm')}Entrada</button>
         <button class="btn btn-primary" data-act="saida">${icon('out', 'i-sm')}Saída</button>`,
     });

@@ -7,9 +7,12 @@
     const q = location.hash.split('?')[1];
     if (!q) return;
     const params = new URLSearchParams(q);
-    if (params.get('filtro') === 'baixo') filtros.situacao = 'baixo';
+    const situacao = params.get('filtro');
+    if (situacao === 'baixo' || situacao === 'zerado') {
+      Object.assign(filtros, { busca: '', categoria: '', situacao });
+    }
     if (params.get('categoria')) filtros.categoria = params.get('categoria');
-    history.replaceState(null, '', location.pathname + '#/produtos');
+    history.replaceState(null, '', location.pathname + location.search + '#/produtos');
   }
 
   function filtrar() {
@@ -29,25 +32,21 @@
     lerFiltroDaUrl();
     const s = Store.state;
     root.innerHTML = `
-      <div class="page-header">
-        <span class="page-header__summary">${s.produtos.length} produto(s)</span>
-        <button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar Produto</button>
-      </div>
       <div class="toolbar filter-toolbar">
-        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar produtos..." value="${esc(filtros.busca)}" data-busca aria-label="Buscar produtos"></label>
-        <label class="field toolbar-filter"><span>Categoria</span><select class="select select-inline" data-cat aria-label="Filtrar por categoria">
-          <option value="">Todas as categorias</option>
+        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar produtos…" value="${esc(filtros.busca)}" data-busca aria-label="Buscar produtos"></label>
+        <select class="select toolbar-filter" data-cat aria-label="Filtrar por categoria">
+          <option value="">Categorias</option>
           ${s.categorias.map((c) => `<option value="${c.id}" ${filtros.categoria === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}
           <option value="__sem" ${filtros.categoria === '__sem' ? 'selected' : ''}>Sem categoria</option>
-        </select></label>
-        <label class="field toolbar-filter"><span>Situação do estoque</span><select class="select select-inline" data-sit aria-label="Filtrar por situação">
-          <option value="">Qualquer situação</option>
+        </select>
+        <select class="select toolbar-filter" data-sit aria-label="Filtrar por situação">
+          <option value="">Situação do estoque</option>
           <option value="baixo" ${filtros.situacao === 'baixo' ? 'selected' : ''}>Estoque baixo</option>
           <option value="zerado" ${filtros.situacao === 'zerado' ? 'selected' : ''}>Sem estoque</option>
-        </select></label>
-        <span class="spacer"></span>
-        <button class="btn btn-outline" data-lote ${s.produtos.length ? '' : 'disabled'}>${icon('upload', 'i-sm')}Lote CSV</button>
-        <button class="btn btn-outline" data-mov ${s.produtos.length ? '' : 'disabled'}>${icon('swap', 'i-sm')}Movimentar</button>
+        </select>
+        <div class="toolbar-actions">
+          <button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar produto</button>
+        </div>
       </div>
       <div class="card card--flush" data-lista></div>`;
 
@@ -59,8 +58,6 @@
     root.querySelector('[data-cat]').addEventListener('change', (e) => { filtros.categoria = e.target.value; desenhar(); });
     root.querySelector('[data-sit]').addEventListener('change', (e) => { filtros.situacao = e.target.value; desenhar(); });
     root.querySelector('[data-add]').addEventListener('click', () => abrirForm());
-    root.querySelector('[data-mov]').addEventListener('click', () => abrirMovimento({ tipo: 'saida' }));
-    root.querySelector('[data-lote]').addEventListener('click', () => Pages.lote.abrir());
   }
 
   function tabela(rows) {
@@ -94,7 +91,7 @@
         </tbody>
       </table></div>
       <div style="display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border-top:1px solid var(--border);font-size:13px" class="muted">
-        <span>${rows.length} produto(s)</span><span>* usa o mínimo padrão das Configurações</span>
+        <span>* Usa o mínimo padrão da obra</span>
       </div>`;
   }
 
@@ -172,7 +169,7 @@
       title: 'Movimentar Estoque',
       body: `
         <form class="form" id="f-mov">
-          <div class="segmented" role="tablist" aria-label="Tipo de movimentação">
+          <div class="segmented" role="group" aria-label="Tipo de movimentação">
             <button type="button" data-tipo="entrada">${icon('in', 'i-sm')}Entrada</button>
             <button type="button" data-tipo="saida">${icon('out', 'i-sm')}Saída para a obra</button>
           </div>
@@ -181,17 +178,22 @@
           </div>
           <div class="form-row-3">
             <div class="field"><label for="m-qtd">Quantidade</label><div class="input-suffix"><input class="input" id="m-qtd" name="quantidade" type="number" min="0.001" step="any" required value="1" style="max-width:none"><span data-un></span></div></div>
-            <div class="field"><label for="m-data">Data</label><input class="input" id="m-data" name="data" type="date" value="${Store.hoje()}" required></div>
-            <div class="field"><label for="m-hora">Hora</label><input class="input" id="m-hora" name="hora" type="time" value="${Store.horaAgora()}" required></div>
+            <div class="field"><span class="field-caption">Data</span>${UI.calendario({ inicio: Store.hoje(), obrigatorio: true })}</div>
+            <div class="field"><label for="m-hora">Hora</label>${UI.campoHora('m-hora', Store.horaAgora())}</div>
           </div>
-          <div class="field" data-func><label for="m-func">Retirado por (funcionário)</label>
-            ${funcs.length ? `<select class="select" id="m-func" name="funcionarioId"><option value="">Selecione o funcionário…</option>${funcs.map((f) => `<option value="${f.id}" ${f.id === opts.funcionarioId ? 'selected' : ''}>${esc(f.nome)}${f.funcao ? ' · ' + esc(f.funcao) : ''}</option>`).join('')}</select>`
-              : '<div class="preview-box">Nenhum funcionário cadastrado. <a href="#/funcionarios" data-close style="color:var(--primary-text);text-decoration:underline">Cadastrar funcionários</a> ou preencha o nome abaixo.</div>'}
+          <div class="mov-variantes">
+            <fieldset class="form" data-campos="entrada">
+              <div class="field"><label for="m-recebido">Recebido por</label><input class="input" id="m-recebido" name="responsavel" placeholder="Nome de quem recebeu"></div>
+            </fieldset>
+            <fieldset class="form" data-campos="saida">
+              ${funcs.length ? `<div class="field"><label for="m-func">Retirado por (funcionário)</label>
+                <select class="select" id="m-func" name="funcionarioId"><option value="">Selecione o funcionário…</option>${funcs.map((f) => `<option value="${f.id}" ${f.id === opts.funcionarioId ? 'selected' : ''}>${esc(f.nome)}${f.funcao ? ' · ' + esc(f.funcao) : ''}</option>`).join('')}</select></div>`
+                : '<div class="field"><label for="m-retirado">Retirado por</label><input class="input" id="m-retirado" name="responsavel" placeholder="Nome de quem retirou"><small class="hint"><a href="#/funcionarios" data-close style="text-decoration:underline">Cadastrar funcionário</a></small></div>'}
+              <div class="field"><label for="m-loc">Destino (local da obra)</label>
+                <select class="select" id="m-loc" name="localId">${locais.length ? '<option value="">Selecione o local…</option>' + locais.map((l) => `<option value="${l.id}" ${l.id === opts.localId ? 'selected' : ''}>${esc(l.nome)}${l.pavimento ? ' · ' + esc(pav(l.pavimento)) : ''}</option>`).join('') : '<option value="">Cadastre locais em "Locais da Obra"</option>'}</select>
+              </div>
+            </fieldset>
           </div>
-          <div class="field" data-destino><label for="m-loc">Destino (local da obra)</label>
-            <select class="select" id="m-loc" name="localId">${locais.length ? '<option value="">Selecione o local…</option>' + locais.map((l) => `<option value="${l.id}" ${l.id === opts.localId ? 'selected' : ''}>${esc(l.nome)}${l.pavimento ? ' · ' + esc(pav(l.pavimento)) : ''}</option>`).join('') : '<option value="">Cadastre locais em "Locais da Obra"</option>'}</select>
-          </div>
-          <div class="field" data-resp><label for="m-resp" data-resp-label>Recebido por</label><input class="input" id="m-resp" name="responsavel" placeholder="Nome de quem recebeu"></div>
           <div class="field"><label for="m-obs">Observação</label><input class="input" id="m-obs" name="obs" placeholder="Opcional"></div>
           <div class="preview-box" data-resumo></div>
         </form>`,
@@ -199,12 +201,12 @@
       onMount(el, close) {
         const form = el.querySelector('form');
         const atualizar = () => {
-          el.querySelectorAll('[data-tipo]').forEach((b) => b.classList.toggle('is-active', b.dataset.tipo === tipo));
-          el.querySelector('[data-destino]').style.display = tipo === 'saida' ? '' : 'none';
-          el.querySelector('[data-func]').style.display = tipo === 'saida' ? '' : 'none';
-          el.querySelector('[data-resp]').style.display = tipo === 'saida' && funcs.length ? 'none' : '';
-          el.querySelector('[data-resp-label]').textContent = tipo === 'saida' ? 'Retirado por' : 'Recebido por';
-          el.querySelector('#m-resp').placeholder = tipo === 'saida' ? 'Nome de quem retirou' : 'Nome de quem recebeu';
+          el.querySelectorAll('[data-tipo]').forEach((b) => {
+            const ativo = b.dataset.tipo === tipo;
+            b.classList.toggle('is-active', ativo);
+            b.setAttribute('aria-pressed', String(ativo));
+          });
+          el.querySelectorAll('[data-campos]').forEach((campos) => { campos.disabled = campos.dataset.campos !== tipo; });
           const p = Store.produto(form.produtoId.value);
           if (!p) return;
           el.querySelector('[data-un]').textContent = p.unidade;
@@ -222,7 +224,7 @@
           if (tipo === 'saida' && funcs.length && !f.get('funcionarioId')) { toast('Escolha o funcionário que está retirando o material.', { error: true }); form.funcionarioId.focus(); return; }
           if (tipo === 'saida' && !f.get('localId')) { toast('Escolha o local da obra que vai receber o material.', { error: true }); form.localId.focus(); return; }
           try {
-            Store.registrarMov({ tipo, produtoId: f.get('produtoId'), quantidade: Number(f.get('quantidade')), localId: tipo === 'saida' ? f.get('localId') : null, funcionarioId: tipo === 'saida' ? f.get('funcionarioId') || null : null, data: f.get('data'), hora: f.get('hora'), responsavel: String(f.get('responsavel')).trim(), obs: String(f.get('obs')).trim() });
+            Store.registrarMov({ tipo, produtoId: f.get('produtoId'), quantidade: Number(f.get('quantidade')), localId: tipo === 'saida' ? f.get('localId') : null, funcionarioId: tipo === 'saida' ? f.get('funcionarioId') || null : null, data: f.get('data'), hora: f.get('hora'), responsavel: String(f.get('responsavel') || '').trim(), obs: String(f.get('obs')).trim() });
             close();
             toast(tipo === 'saida' ? 'Saída registrada.' : 'Entrada registrada.');
           } catch (err) { toast(err.message, { error: true }); }

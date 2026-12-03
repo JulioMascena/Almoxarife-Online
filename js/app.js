@@ -64,7 +64,7 @@
         return adaptador.lerResumoObra(id);
       },
     };
-    for (const acao of ['criarEmpresa', 'salvarEmpresa', 'excluirEmpresa', 'criarObra', 'salvarObra', 'excluirObra', 'alterarAcesso', 'enviar', 'substituirTudo']) {
+    for (const acao of ['criarEmpresa', 'salvarEmpresa', 'excluirEmpresa', 'criarObra', 'salvarObra', 'excluirObra', 'alterarAcesso', 'enviar', 'substituirTudo', 'alterarMovimento']) {
       window.Nuvem[acao] = async () => { throw new Error('Gravações bloqueadas na prévia.'); };
     }
   }

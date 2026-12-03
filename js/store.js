@@ -460,16 +460,28 @@
   function podeDesfazer(m) {
     return ['entrada', 'saida', 'ajuste'].includes(m.tipo) && !!produto(m.produtoId);
   }
-  function excluirMov(id) {
+  async function editarMov(original, campos) {
+    const atual = state.movimentos.find((m) => m.id === original.id);
+    if (!atual || !podeDesfazer(atual)) throw new Error('Este lançamento não pode ser editado.');
+    if (window.Nuvem && !Nuvem.demo && !window.App?.previa) {
+      await Nuvem.alterarMovimento(original, campos);
+      return;
+    }
+    Object.assign(atual, campos);
+    commit();
+  }
+  async function excluirMov(id) {
     const m = state.movimentos.find((x) => x.id === id);
     if (!m || !podeDesfazer(m)) return false;
+    if (window.Nuvem && !Nuvem.demo && !window.App?.previa) {
+      await Nuvem.alterarMovimento(m, null);
+      return true;
+    }
     const p = produto(m.produtoId);
     const delta = m.tipo === 'saida' ? m.quantidade : -m.quantidade;
     if (p.quantidade + delta < 0) throw new Error(`Não dá para desfazer: o estoque de ${p.nome} ficaria negativo.`);
     p.quantidade = round(p.quantidade + delta);
     state.movimentos = state.movimentos.filter((x) => x.id !== id);
-    op({ t: 'inc', col: 'produtos', id: p.id, campo: 'quantidade', valor: delta });
-    op({ t: 'movDel', mov: m });
     commit();
     return true;
   }
@@ -569,7 +581,7 @@
     uid, hoje, horaAgora, horaDe, compararMov,
     categoria, produto, local, funcionario, nomeLocal, minimoDe, statusEstoque, estoqueBaixo, resumirEstoque, ultimaMovimentacao, noPeriodo,
     saidasPorLocal, saidasPorFuncionario, produtosPorCategoria, resumoProduto, podeDesfazer,
-    salvarCategoria, excluirCategoria, salvarProduto, excluirProduto, registrarMov, registrarLote, excluirMov,
+    salvarCategoria, excluirCategoria, salvarProduto, excluirProduto, registrarMov, registrarLote, editarMov, excluirMov,
     salvarLocal, criarLocaisEmLote, excluirLocal, salvarFuncionario, excluirFuncionario, salvarSettings, substituirTudo, resetarExemplo, apagarTudo, marcarBackupFeito,
   };
 })();
