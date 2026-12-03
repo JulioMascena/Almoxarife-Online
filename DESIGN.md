@@ -9,12 +9,12 @@ colors:
   secondary: "#64635F"
   accent: "#B54B20"
   sidebar-bg: "#35421F"
-  bg: "#E5E2DE"
+  bg: "#EFEDE9"
   surface: "#FAF9F7"
-  surface-2: "#EFEDE9"
+  surface-2: "color-mix(in srgb, #EFEDE9 72%, #FAF9F7)"
   border: "#D4D0C9"
   border-strong: "#89867D"
-  text: "#35421F"
+  text: "#343831"
   text-strong: "#293417"
   muted: "#64635F"
   muted-2: "#64635F"
@@ -35,10 +35,10 @@ colors:
   dark-primary-text: "#C0D29F"
   dark-secondary: "#C0BDB6"
   dark-accent: "#EF9D78"
-  dark-sidebar-bg: "#252E1B"
-  dark-bg: "#191C16"
-  dark-surface: "#242820"
-  dark-surface-2: "#2D3227"
+  dark-sidebar-bg: "#293417"
+  dark-bg: "color-mix(in srgb, #191C16 82%, #64635F)"
+  dark-surface: "color-mix(in srgb, #242820 74%, #64635F)"
+  dark-surface-2: "color-mix(in srgb, #2D3227 72%, #64635F)"
   dark-border: "#3D4435"
   dark-border-strong: "#727B66"
   dark-text: "#E5E2DE"
@@ -59,17 +59,17 @@ colors:
 typography:
   headline:
     fontFamily: "Oxanium, system-ui, sans-serif"
-    fontWeight: 800
+    fontWeight: 650
   title:
     fontFamily: "Oxanium, system-ui, sans-serif"
     fontSize: "16px"
-    fontWeight: 800
+    fontWeight: 650
   body:
-    fontFamily: "Oxanium, system-ui, sans-serif"
+    fontFamily: "system-ui, sans-serif"
     fontSize: "16px"
     fontWeight: 400
   label:
-    fontFamily: "Oxanium, system-ui, sans-serif"
+    fontFamily: "system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 500
 rounded:
@@ -138,6 +138,8 @@ A prioridade é consultar e registrar materiais com clareza no celular e no comp
 
 ## Colors
 
+A regra 60/30/10 orienta a distribuição visual. Bege cobre o fundo e as superfícies maiores, verde sustenta a navegação e os painéis funcionais, e terracota marca foco, obra ativa e outros destaques pontuais. No tema escuro, as superfícies usam tons quentes da mesma paleta e a terracota clara mantém contraste. No Perfil, um painel verde separa a identificação da lista de obras.
+
 A paleta fixa fornecida pelo usuário combina verde militar, terracota, cinza concreto e cinza grafite. O frontmatter registra os valores reais do CSS; os tokens com prefixo `dark-` são as substituições em `:root[data-theme="dark"]`, não uma segunda paleta de marca.
 
 ### Primary
@@ -159,16 +161,16 @@ O tema é escolhido nas configurações e mantido na preferência existente `alm
 
 ## Typography
 
-**Display Font / Body Font:** Oxanium, com fallback `system-ui, sans-serif`. A fonte variável local em `fonts/oxanium/Oxanium-Variable.ttf` declara pesos 200–800, `font-display: swap` e preload em `index.html`.
+**Títulos:** Oxanium, com fallback `system-ui, sans-serif`. A fonte variável local usa `font-display: swap` e preload. **Textos, navegação e controles:** `system-ui, sans-serif`.
 
-A construção angular aproxima o caráter técnico da marca sem substituir sua assinatura em imagem. O corpo usa o peso normal (400); títulos gerais e títulos de cards/acesso usam 800. A barra superior, cabeçalhos de modal, números e subtítulos existentes preservam regras específicas em 600.
+A Oxanium preserva o desenho angular nos títulos. A fonte do sistema facilita a leitura de descrições, campos, tabelas e textos de apoio.
 
 ### Hierarchy
 
-- **Headline:** títulos gerais em 800; título de acesso com tamanho 22px.
-- **Title:** título de card com tamanho 16px e peso 800; barra superior com tamanho 18px e peso 600, reduzido a 16px no celular.
-- **Body:** corpo base em 16px/400; tabelas, controles e descrições em 14px. A descrição de acesso usa entrelinha 1.5; não há uma entrelinha global explícita.
-- **Label:** campos e botões em 14px/500; cabeçalhos de tabela em 12px/500, caixa alta e espaçamento entre letras de .04em. Caixa alta é localizada.
+- **Headline:** títulos gerais em 650. O título de acesso usa 22px.
+- **Title:** principais títulos de cards em 16px/650. O nome no cabeçalho usa 17 a 20px.
+- **Body:** 16px/400 com entrelinha 1.55. Tabelas e controles usam 14px. A entrelinha da tabela é 1.4.
+- **Label:** campos e botões em 14px/500. Cabeçalhos de coluna em 13px/600 e caixa normal.
 - **Números:** métricas em 26px/600, reduzidas para 22px e 19px em telas menores; números de tabelas usam algarismos tabulares e alinhamento é direita.
 
 ### Estudo preservado
@@ -223,7 +225,7 @@ Empresas e Obras são visíveis ao administrador geral e aos responsáveis de em
 
 Produtos, Categorias, Funcionários, Locais, Histórico e Relatórios compartilham `.page-header`: contagem ou período à esquerda e ação principal à direita, com altura mínima de 44px e largura mínima de 210px para o botão no desktop. No celular, resumo e ação ocupam linhas separadas e o botão preenche a largura disponível. Filtros e ações secundárias ficam fora desse cabeçalho, em faixa `.filter-toolbar`, para não deslocar a ação principal entre abas. Selects e datas têm rótulos visíveis e ficam em linhas individuais no celular. Painel e Configurações preservam a organização de seus formulários, sem ação global de cadastro.
 
-Navegação vertical verde, texto claro e itens arredondados com 14px/500. Hover usa branco translúcido; item ativo usa base cinza concreto e texto verde com peso 700 nos dois temas. Foco usa contorno pêssego para legibilidade na barra. A gaveta móvel conserva os destinos e se abre pelo botão de menu.
+Navegação vertical verde, texto claro e itens arredondados com 14px/500. Hover usa branco translúcido; item ativo usa fundo translúcido, texto claro com peso 600 e marca lateral pêssego. Foco usa contorno pêssego para legibilidade na barra. A gaveta móvel conserva os destinos e se abre pelo botão de menu.
 
 ### Assinatura e acesso
 
@@ -239,7 +241,7 @@ Preservar proporção, cores e transparência dos assets; não esticar, recolori
 
 - Do usar os assets oficiais preservando cores, transparência e proporção.
 - Do aplicar os tokens semânticos de tema em novas superfícies e controles.
-- Do manter Oxanium 400 no corpo e 800 nos títulos principais, respeitando os subtítulos existentes em 600.
+- Use Oxanium nos títulos e a fonte do sistema no texto operacional.
 - Do conferir foco, contraste, estados e uso em celular nos dois temas.
 
 ### Don't:
