@@ -20,19 +20,18 @@
     const s = Store.state;
     const funcoes = [...new Set(s.funcionarios.map((f) => f.funcao).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     root.innerHTML = `
-      <div class="page-header"><span class="page-header__summary">${s.funcionarios.length} funcionário(s)</span><button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar Funcionário</button></div>
       <div class="toolbar filter-toolbar">
-        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar funcionário ou função..." value="${esc(filtros.busca)}" data-busca aria-label="Buscar funcionários"></label>
-        <label class="field toolbar-filter"><span>Função</span><select class="select select-inline" data-funcao aria-label="Filtrar por função">
-          <option value="">Todas as funções</option>
+        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar funcionários…" value="${esc(filtros.busca)}" data-busca aria-label="Buscar funcionários"></label>
+        <select class="select toolbar-filter" data-funcao aria-label="Filtrar por função">
+          <option value="">Função</option>
           ${funcoes.map((fn) => `<option ${filtros.funcao === fn ? 'selected' : ''}>${esc(fn)}</option>`).join('')}
-        </select></label>
-        <label class="field toolbar-filter"><span>Situação</span><select class="select select-inline" data-status aria-label="Filtrar por situação">
-          <option value="ativos" ${filtros.status === 'ativos' ? 'selected' : ''}>Ativos</option>
-          <option value="inativos" ${filtros.status === 'inativos' ? 'selected' : ''}>Inativos</option>
-          <option value="" ${filtros.status === '' ? 'selected' : ''}>Todos</option>
-        </select></label>
-        <span class="spacer"></span>
+        </select>
+        <select class="select toolbar-filter" data-status aria-label="Filtrar por situação">
+          <option value="ativos" ${filtros.status === 'ativos' ? 'selected' : ''}>Funcionários ativos</option>
+          <option value="inativos" ${filtros.status === 'inativos' ? 'selected' : ''}>Funcionários inativos</option>
+          <option value="" ${filtros.status === '' ? 'selected' : ''}>Situação</option>
+        </select>
+        <div class="toolbar-actions"><button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar funcionário</button></div>
       </div>
       <div class="card card--flush" data-lista></div>`;
 
@@ -73,8 +72,7 @@
             </td>
           </tr>`;
         }).join('')}</tbody>
-      </table></div>
-      <div style="padding:12px 16px;border-top:1px solid var(--border);font-size:13px" class="muted">${rows.length} funcionário(s)</div>`;
+      </table></div>`;
   }
 
   function ligar(lista) {
@@ -162,7 +160,7 @@
         </table></div></div>` : empty('Nenhuma retirada registrada para este funcionário.', true)}
         ${movs.length ? `<h4 style="font-size:15px;margin-bottom:4px">Últimas retiradas <a class="btn btn-ghost btn-sm" href="#/historico?funcionario=${f.id}" data-close>ver tudo</a></h4><div class="list">${movs.slice(0, 10).map(movItem).join('')}</div>` : ''}`,
       footer: `
-        <button class="btn btn-outline" data-edit style="margin-right:auto">${icon('edit', 'i-sm')}Editar</button>
+        <button class="icon-btn" data-edit aria-label="Editar funcionário" title="Editar funcionário">${icon('edit', 'i-sm')}</button>
         <button class="btn btn-primary" data-send ${Store.state.produtos.length && f.ativo !== false ? '' : 'disabled'}>${icon('out', 'i-sm')}Registrar retirada</button>`,
     });
     m.el.querySelector('.modal').classList.add('modal--xl');

@@ -60,26 +60,25 @@
     const concluidos = s.locais.filter((l) => l.status === 'concluido').length;
 
     root.innerHTML = `
-      <div class="page-header"><span class="page-header__summary">${s.locais.length} ${s.locais.length === 1 ? 'local' : 'locais'}</span><button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar Local</button></div>
       <div class="toolbar filter-toolbar">
-        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar locais... (ex.: 1901, hall)" value="${esc(filtros.busca)}" data-busca aria-label="Buscar locais"></label>
-        <label class="field toolbar-filter"><span>Status</span><select class="select select-inline" data-status aria-label="Filtrar por status">
-          <option value="">Qualquer status</option>
+        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar locais…" value="${esc(filtros.busca)}" data-busca aria-label="Buscar locais"></label>
+        <select class="select toolbar-filter" data-status aria-label="Filtrar por status">
+          <option value="">Status</option>
           ${Store.STATUS_LOCAL.map((st) => `<option value="${st.id}" ${filtros.status === st.id ? 'selected' : ''}>${esc(st.nome)}</option>`).join('')}
-        </select></label>
-        <span class="spacer"></span>
-        <button class="btn btn-outline" data-lote>${icon('layers', 'i-sm')}Gerar apartamentos</button>
+        </select>
+        <div class="toolbar-actions">
+          <button class="btn btn-outline" data-lote>${icon('layers', 'i-sm')}Gerar apartamentos</button>
+          <button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar local</button>
+        </div>
       </div>
 
-      <div class="grid grid-4">
-        <div class="card"><p class="stat__label">Locais cadastrados</p><div class="stat__value">${s.locais.length}</div><div class="stat__hint">${contagem.apartamento || 0} apartamentos</div></div>
+      <div class="grid grid-2">
         <div class="card"><p class="stat__label">Em andamento</p><div class="stat__value">${andamento}</div><div class="stat__hint">${concluidos} concluídos</div></div>
-        <div class="card"><p class="stat__label">Saídas para locais</p><div class="stat__value">${num([...consumo.values()].reduce((a, v) => a + v.saidas, 0), 0)}</div><div class="stat__hint">retiradas registradas</div></div>
-        <div class="card"><p class="stat__label">Locais que já receberam</p><div class="stat__value">${consumo.size}</div><div class="stat__hint">de ${s.locais.length} cadastrados</div></div>
+        <div class="card"><p class="stat__label">Saídas para locais</p><div class="stat__value">${num([...consumo.values()].reduce((a, v) => a + v.saidas, 0), 0)}</div><div class="stat__hint">${consumo.size} ${consumo.size === 1 ? 'local atendido' : 'locais atendidos'}</div></div>
       </div>
 
       <div class="chips" role="group" aria-label="Filtrar por tipo">
-        <button class="chip ${!filtros.tipo ? 'is-active' : ''}" data-tipo="">Todos <b>${s.locais.length}</b></button>
+        <button class="chip ${!filtros.tipo ? 'is-active' : ''}" data-tipo="">Todos</button>
         ${Store.TIPOS_LOCAL.filter((t) => contagem[t.id]).map((t) => `<button class="chip ${filtros.tipo === t.id ? 'is-active' : ''}" data-tipo="${t.id}">${esc(t.nome)} <b>${contagem[t.id]}</b></button>`).join('')}
       </div>
 
@@ -172,8 +171,8 @@
         ${movs.length ? `<h4 style="font-size:15px;margin-bottom:4px">Histórico <a class="btn btn-ghost btn-sm" href="#/historico?local=${l.id}" data-close>ver tudo</a></h4><div class="list">${movs.slice(0, 15).map(movItem).join('')}</div>` : ''}
       `,
       footer: `
-        <button class="btn btn-danger-outline" data-del style="margin-right:auto">${icon('trash', 'i-sm')}Excluir</button>
-        <button class="btn btn-outline" data-edit>${icon('edit', 'i-sm')}Editar</button>
+        <button class="icon-btn del" data-del aria-label="Excluir local" title="Excluir local">${icon('trash', 'i-sm')}</button>
+        <button class="icon-btn" data-edit aria-label="Editar local" title="Editar local">${icon('edit', 'i-sm')}</button>
         <button class="btn btn-primary" data-send ${Store.state.produtos.length ? '' : 'disabled'}>${icon('out', 'i-sm')}Enviar material</button>`,
     });
     m.el.querySelector('[data-edit]').addEventListener('click', () => { m.close(); abrirForm(l); });
