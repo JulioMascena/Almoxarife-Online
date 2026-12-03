@@ -11,6 +11,18 @@
 
     root.innerHTML = `
       ${lancamentoRapido()}
+      <section class="card lote-banner" data-lote-banner aria-labelledby="lote-titulo">
+        <div>
+          <h3 class="card__title" id="lote-titulo">Movimentações em lote</h3>
+          <p>O modelo já lista os produtos desta obra com nome, código e unidade. Preencha as entradas e saídas e envie o arquivo para conferência.</p>
+          <p class="muted">${s.produtos.length ? 'Aceita arquivos .csv em UTF-8, separados por ponto e vírgula ou vírgula, com os cabeçalhos do modelo.' : 'Cadastre produtos na obra para baixar o modelo e enviar movimentações.'}</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-outline" data-baixar-lote ${s.produtos.length ? '' : 'disabled'}>${icon('download', 'i-sm')}Baixar modelo CSV</button>
+          <button type="button" class="btn btn-primary" data-enviar-lote ${s.produtos.length ? '' : 'disabled'}>${icon('upload', 'i-sm')}Enviar CSV preenchido</button>
+          <input type="file" accept=".csv,text/csv" data-arquivo-lote hidden>
+        </div>
+      </section>
 
       ${s.settings.mostrarAlertas ? `
       <div class="card card--flush">
@@ -31,6 +43,19 @@
       </div>` : ''}
     `;
     ligarLancamento(root);
+    root.querySelector('[data-baixar-lote]').addEventListener('click', Pages.lote.baixarModelo);
+    const arquivo = root.querySelector('[data-arquivo-lote]');
+    root.querySelector('[data-enviar-lote]').addEventListener('click', () => arquivo.click());
+    arquivo.addEventListener('change', () => {
+      if (arquivo.files[0]) Pages.lote.abrir(arquivo.files[0]);
+      arquivo.value = '';
+    });
+    if (new URLSearchParams(location.hash.split('?')[1]).has('lote')) {
+      const banner = root.querySelector('[data-lote-banner]');
+      requestAnimationFrame(() => {
+        if (banner.isConnected) banner.scrollIntoView({ block: 'start' });
+      });
+    }
   }
 
   /* ---------- Lançamento rápido ---------- */
@@ -60,7 +85,7 @@
         <form class="quick-grid" id="f-quick" autocomplete="off">
           <div class="field q-mat"><label for="q-prod">Material</label>
             <div class="combo search">${icon('search')}
-              <input class="input" id="q-prod" type="text" value="${esc((Store.produto(q.produtoId) || {}).nome || '')}" placeholder="Digite para buscar: nome, código ou categoria…" spellcheck="false">
+              <input class="input" id="q-prod" type="text" value="${esc((Store.produto(q.produtoId) || {}).nome || '')}" placeholder="Buscar material…" spellcheck="false">
               <input type="hidden" name="produtoId" value="${esc(Store.produto(q.produtoId) ? q.produtoId : '')}">
             </div>
           </div>
@@ -69,7 +94,7 @@
           </div>
           <div class="field q-func"><label for="q-func" data-qfunc-label>Funcionário</label>
             <div class="combo search">${icon('user')}
-              <input class="input" id="q-func" name="funcionario" type="text" value="${esc(q.funcionario)}" placeholder="Digite para buscar: nome ou função…" spellcheck="false">
+              <input class="input" id="q-func" name="funcionario" type="text" value="${esc(q.funcionario)}" placeholder="Buscar funcionário…" spellcheck="false">
               <input type="hidden" name="funcionarioId" value="${fuSalvo ? fuSalvo.id : ''}">
             </div>
             <span class="hint" data-qfunc-hint></span>
@@ -77,8 +102,8 @@
           <div class="field q-loc" data-qloc><label for="q-loc">Local</label>
             <select class="select" id="q-loc" name="localId"><option value="">Selecione o local…</option>${opcoesLocais()}</select>
           </div>
-          <div class="field q-data"><label for="q-data">Dia</label><input class="input" id="q-data" name="data" type="date" value="${Store.hoje()}" required></div>
-          <div class="field q-hora"><label for="q-hora">Hora</label><input class="input" id="q-hora" name="hora" type="time" value="${Store.horaAgora()}" required></div>
+          <div class="field q-data"><span class="field-caption">Data</span>${UI.calendario({ inicio: Store.hoje(), obrigatorio: true })}</div>
+          <div class="field q-hora"><label for="q-hora">Hora</label>${UI.campoHora('q-hora', Store.horaAgora())}</div>
           <div class="field q-obs"><label for="q-obs">Observação</label><input class="input" id="q-obs" name="obs" value="${esc(q.obs)}" placeholder="Opcional"></div>
           <div class="q-foot">
             <span class="preview-box" data-qresumo>Escolha o material e a quantidade.</span>
@@ -150,7 +175,11 @@
     // Dia e hora acompanham o relógio até o usuário mexer neles
     relogio = setInterval(() => {
       if (!document.body.contains(form)) { clearInterval(relogio); relogio = null; return; }
-      if (!mexeuNoHorario) { form.data.value = Store.hoje(); form.hora.value = Store.horaAgora(); }
+      if (!mexeuNoHorario) {
+        const hoje = Store.hoje();
+        if (form.data.value !== hoje) { form.data.value = hoje; form.data.dispatchEvent(new Event('change')); }
+        form.hora.value = Store.horaAgora();
+      }
     }, 20000);
 
     form.addEventListener('submit', (e) => {

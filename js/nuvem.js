@@ -20,6 +20,10 @@
   const desligarCatalogo = [];
   const desligarEmpresas = [];
   let catalogoObras = [];
+  const nomesEmSincronizacao = new Set();
+  const nomesResponsaveisEmSincronizacao = new Set();
+  let emitirObras = () => {};
+  let exclusaoEmCurso = false;
 
   let auth, db, FV;
   let pronto = null;
@@ -58,6 +62,7 @@
   const exigirAdmin = () => { if (!perfil?.admin) throw new Error('Somente administradores gerais podem executar esta ação.'); };
   const podeGerenciarEmpresa = (id) => !!perfil && (perfil.admin || perfil.empresaIds.includes(id));
   const podeGerenciarObra = (obra) => !!perfil && (perfil.admin || (!!obra && podeGerenciarEmpresa(obra.empresaId)));
+  const podeGerenciarAcessos = (obra) => !!obra && !!perfil && (podeGerenciarObra(obra) || obra.responsavelEmail === perfil.email);
   const exigirGestao = (id) => { if (!podeGerenciarEmpresa(id)) throw new Error('Você não pode gerenciar obras desta empresa.'); };
   const exigirGerente = () => { if (!perfil?.admin && !perfil?.empresaIds?.length) throw new Error('Você não pode gerenciar obras e acessos.'); };
 
@@ -108,7 +113,7 @@
     const adminEmails = snap.data().adminEmails || [];
     const admin = adminEmails.includes(email);
     const empresas = admin ? null : await db.collection('empresas').where('responsavelEmail', '==', email).get({ source: 'server' });
-    perfil = { email, rotulo: email, admin, adminEmails, empresaIds: empresas ? empresas.docs.map((d) => d.id).sort() : [] };
+    perfil = { email, nome: user.displayName?.trim() || '', rotulo: email, admin, adminEmails, empresaIds: empresas ? empresas.docs.map((d) => d.id).sort() : [] };
     return perfil;
   }
 
@@ -146,11 +151,63 @@
     await db.collection('empresas').doc(id).update(novos);
   }
 
-  function pararObras() { while (desligarCatalogo.length) desligarCatalogo.pop()(); }
+  async function executarExclusao(acao) {
+    if (!status.online) throw new Error('Conecte-se à internet para excluir.');
+    if (status.pendentes || status.ocupado) throw new Error('Aguarde a sincronização antes de excluir.');
+    status.ocupado = true;
+    exclusaoEmCurso = true;
+    avisarStatus();
+    try { await acao(); }
+    finally { exclusaoEmCurso = false; status.ocupado = false; avisarStatus(); emitirObras(); }
+  }
+
+  async function removerDadosObra(id) {
+    const ref = db.collection('obras').doc(id);
+    const obra = await ref.get({ source: 'server' });
+    if (!obra.exists) throw new Error('Obra não encontrada.');
+    exigirGestao(obra.data().empresaId);
+    // O bloqueio persiste em caso de falha, permitindo retomar sem novas gravações.
+    await ref.update({ excluindo: true });
+    if (id === obraAtual) pararDeOuvir();
+    const base = baseDados(id);
+    for (const col of [...COLECOES, 'movimentos']) {
+      while (true) {
+        const snap = await base.collection(col).limit(450).get({ source: 'server' });
+        if (snap.empty) break;
+        const lote = db.batch();
+        snap.docs.forEach((d) => lote.delete(d.ref));
+        await lote.commit();
+      }
+    }
+    const lote = db.batch();
+    lote.delete(base.collection('config').doc('geral'));
+    lote.delete(ref);
+    await lote.commit();
+  }
+
+  async function excluirObra(id) {
+    exigirGerente();
+    await executarExclusao(() => removerDadosObra(id));
+  }
+
+  async function excluirEmpresa(id) {
+    exigirAdmin();
+    await executarExclusao(async () => {
+      const ref = db.collection('empresas').doc(id);
+      await ref.update({ excluindo: true });
+      const obras = await db.collection('obras').where('empresaId', '==', id).get({ source: 'server' });
+      for (const obra of obras.docs) await removerDadosObra(obra.id);
+      await ref.delete();
+    });
+  }
+
+  function pararObras() { while (desligarCatalogo.length) desligarCatalogo.pop()(); emitirObras = () => {}; }
   function ouvirObras(fn, erro) {
     pararObras();
+    emitirObras = () => fn(catalogoObras);
     const consultas = perfil.admin ? [db.collection('obras')] : [
       db.collection('obras').where('usuarios', 'array-contains', perfil.email),
+      db.collection('obras').where('responsavelEmail', '==', perfil.email),
       ...perfil.empresaIds.map((id) => db.collection('obras').where('empresaId', '==', id)),
     ];
     const resultados = new Map();
@@ -160,7 +217,7 @@
       const unicos = new Map();
       resultados.forEach((docs) => docs.forEach((obra) => unicos.set(obra.id, obra)));
       catalogoObras = [...unicos.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-      fn(catalogoObras);
+      if (!exclusaoEmCurso) emitirObras();
     }, erro)));
   }
 
@@ -173,6 +230,12 @@
     const id = teste ? 'teste' : Store.uid();
     const ref = db.collection('obras').doc(id);
     const meta = { nome, endereco: String(dados.endereco || '').trim(), responsavel: String(dados.responsavel || '').trim(), empresaId: dados.empresaId, teste, criadoEm: Date.now(), usuarios: [] };
+    const empresa = await db.collection('empresas').doc(dados.empresaId).get({ source: 'server' });
+    if (empresa.exists) meta.empresaNome = empresa.data().nome;
+    if (dados.responsavelEmail?.trim()) {
+      if (empresa.data()?.responsavelEmail !== perfil.email) throw new Error('Somente o responsável da empresa pode definir o responsável da obra.');
+      meta.responsavelEmail = validarEmail(dados.responsavelEmail);
+    }
     const lote = db.batch();
     lote.set(ref, meta);
     const exemplo = teste ? Store.gerarExemplo() : null;
@@ -196,16 +259,22 @@
     const nome = String(dados.nome || '').trim();
     if (!nome || nome.length > 100) throw new Error('Informe um nome com até 100 caracteres.');
     const lote = db.batch();
-    lote.update(db.collection('obras').doc(id), { nome, endereco: String(dados.endereco || '').trim(), responsavel: String(dados.responsavel || '').trim() });
+    const novos = { nome, endereco: String(dados.endereco || '').trim(), responsavel: String(dados.responsavel || '').trim() };
+    if (dados.responsavelEmail !== undefined) {
+      const empresa = await db.collection('empresas').doc(atual.data().empresaId).get({ source: 'server' });
+      if (empresa.data()?.responsavelEmail !== perfil.email) throw new Error('Somente o responsável da empresa pode alterar o responsável da obra.');
+      novos.responsavelEmail = dados.responsavelEmail.trim() ? validarEmail(dados.responsavelEmail) : '';
+      if (novos.responsavelEmail !== (atual.data().responsavelEmail || '')) novos.responsavelNomeConta = null;
+    }
+    lote.update(db.collection('obras').doc(id), novos);
     lote.set(baseDados(id).collection('config').doc('geral'), { obraNome: nome }, { merge: true });
     await lote.commit();
   }
 
   async function alterarAcesso(id, email, permitir) {
-    exigirGerente();
     const obra = await db.collection('obras').doc(id).get({ source: 'server' });
     if (!obra.exists) throw new Error('Obra não encontrada.');
-    exigirGestao(obra.data().empresaId);
+    if (!podeGerenciarAcessos(obra.data())) throw new Error('Você não pode gerenciar acessos desta obra.');
     const valor = validarEmail(email);
     const ref = db.collection('obras').doc(id);
     await ref.update({ usuarios: permitir ? FV.arrayUnion(valor) : FV.arrayRemove(valor) });
@@ -252,11 +321,93 @@
   }
   function pararDeOuvir() { while (desligar.length) { try { desligar.pop()(); } catch (e) { /* já desligado */ } } }
 
+  async function lerMovimentos(id, inicio, fim) {
+    let consulta = baseDados(id).collection('movimentos');
+    if (inicio) consulta = consulta.where(firebase.firestore.FieldPath.documentId(), '>=', inicio.slice(0, 7));
+    if (fim) consulta = consulta.where(firebase.firestore.FieldPath.documentId(), '<=', fim.slice(0, 7));
+    const snap = await consulta.get({ source: 'server' });
+    return snap.docs.flatMap((d) => d.data().itens || []);
+  }
+
+  async function lerResumoObra(id) {
+    const base = baseDados(id);
+    const servidor = { source: 'server' };
+    const [produtos, config, movimentos] = await Promise.all([
+      base.collection('produtos').get(servidor),
+      base.collection('config').doc('geral').get(servidor),
+      lerMovimentos(id),
+    ]);
+    return {
+      ...Store.resumirEstoque(produtos.docs.map((d) => d.data()), config.data()?.estoqueMinimoPadrao ?? 5),
+      ultima: Store.ultimaMovimentacao(movimentos),
+    };
+  }
+
+  function sincronizarNomesEmpresas(empresas, obras) {
+    if (!status.online) return;
+    const porId = new Map(empresas.filter((e) => !e.excluindo).map((e) => [e.id, e.nome]));
+    for (const obra of obras) {
+      const nome = porId.get(obra.empresaId);
+      if (!nome || obra.excluindo || nome === obra.empresaNome || nomesEmSincronizacao.has(obra.id) || !podeGerenciarObra(obra)) continue;
+      nomesEmSincronizacao.add(obra.id);
+      db.collection('obras').doc(obra.id).update({ empresaNome: nome })
+        .catch((erro) => console.warn('Não foi possível atualizar o nome da empresa na obra.', erro.code))
+        .finally(() => nomesEmSincronizacao.delete(obra.id));
+    }
+  }
+
+  function sincronizarNomeResponsavel(obras) {
+    if (!perfil || !status.online) return;
+    const nome = perfil.nome?.slice(0, 100) || null;
+    for (const obra of obras) {
+      if (obra.excluindo || obra.responsavelEmail !== perfil.email || (obra.responsavelNomeConta || null) === nome || nomesResponsaveisEmSincronizacao.has(obra.id)) continue;
+      nomesResponsaveisEmSincronizacao.add(obra.id);
+      db.collection('obras').doc(obra.id).update({ responsavelNomeConta: nome })
+        .catch((erro) => console.warn('Não foi possível atualizar o nome do responsável na obra.', erro.code))
+        .finally(() => nomesResponsaveisEmSincronizacao.delete(obra.id));
+    }
+  }
+
   /* ---------- Gravação ---------- */
   const limpar = (o) => JSON.parse(JSON.stringify(o));
   const mesDe = (m) => String(m.data || '').slice(0, 7) || 'sem-data';
 
-  /* ops: lista de { t: 'set'|'update'|'inc'|'del'|'movAdd'|'movDel'|'config', ... } */
+  async function alterarMovimento(original, campos) {
+    if (!status.online) throw new Error('Conecte-se à internet para alterar o lançamento.');
+    const base = baseDados();
+    const origem = base.collection('movimentos').doc(mesDe(original));
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(origem);
+      const itens = snap.data()?.itens || [];
+      const atual = itens.find((m) => m.id === original.id);
+      if (!atual || ['data', 'hora', 'obs'].some((k) => original[k] !== atual[k])) {
+        throw new Error('O lançamento mudou. Atualize o histórico e tente novamente.');
+      }
+      if (!['entrada', 'saida', 'ajuste'].includes(atual.tipo)) throw new Error('Este lançamento não pode ser alterado.');
+      const restantes = itens.filter((m) => m.id !== atual.id);
+      if (!campos) {
+        const ref = base.collection('produtos').doc(atual.produtoId);
+        const produto = await tx.get(ref);
+        if (!produto.exists) throw new Error('Produto não encontrado.');
+        const delta = atual.tipo === 'saida' ? atual.quantidade : -atual.quantidade;
+        if (produto.data().quantidade + delta < 0) throw new Error('Não dá para desfazer: o estoque ficaria negativo.');
+        tx.update(ref, { quantidade: FV.increment(delta) });
+      } else {
+        const novo = { ...atual, ...campos };
+        if (mesDe(novo) === origem.id) {
+          tx.update(origem, { itens: itens.map((m) => m.id === atual.id ? novo : m) });
+          return;
+        }
+        const destino = base.collection('movimentos').doc(mesDe(novo));
+        const outroMes = await tx.get(destino);
+        const outros = outroMes.data()?.itens || [];
+        tx.set(destino, { itens: [...outros, novo] }, { merge: true });
+      }
+      tx.update(origem, { itens: restantes });
+    });
+  }
+
+  /* ops: lista de { t: 'set'|'update'|'inc'|'del'|'movAdd'|'config', ... } */
   function enviar(ops) {
     if (!ops.length || !db) return Promise.resolve();
     const base = baseDados();
@@ -271,7 +422,6 @@
       else if (op.t === 'inc') lote.set(ref, { [op.campo]: FV.increment(op.valor) }, { merge: true });
       else if (op.t === 'del') lote.delete(ref);
       else if (op.t === 'movAdd') lote.set(base.collection('movimentos').doc(mesDe(op.mov)), { itens: FV.arrayUnion(limpar(op.mov)) }, { merge: true });
-      else if (op.t === 'movDel') lote.set(base.collection('movimentos').doc(mesDe(op.mov)), { itens: FV.arrayRemove(limpar(op.mov)) }, { merge: true });
       else if (op.t === 'config') {
         lote.set(base.collection('config').doc('geral'), limpar(op.dados), { merge: true });
         if (podeGerenciarObra(catalogoObras.find((o) => o.id === obraAtual)) && op.dados.obraNome !== undefined) lote.update(db.collection('obras').doc(obraAtual), { nome: op.dados.obraNome });
@@ -315,11 +465,11 @@
   }
 
   window.Nuvem = {
-    ouvirEmpresas, pararEmpresas, criarEmpresa, salvarEmpresa, podeGerenciarEmpresa, podeGerenciarObra,
-    obraAtual, ouvirObras, pararObras, criarObra, salvarObra, alterarAcesso,
+    ouvirEmpresas, pararEmpresas, criarEmpresa, salvarEmpresa, excluirEmpresa, podeGerenciarEmpresa, podeGerenciarObra,
+    obraAtual, ouvirObras, pararObras, criarObra, salvarObra, excluirObra, alterarAcesso, podeGerenciarAcessos,
     get perfil() { return perfil; },
     iniciar, entrar, criarAcesso, reenviarVerificacao, redefinirSenha, conferirAcesso, aoMudarLogin, sair,
-    ouvir, pararDeOuvir, enviar, substituirTudo,
+    ouvir, pararDeOuvir, enviar, substituirTudo, lerMovimentos, lerResumoObra, sincronizarNomesEmpresas, sincronizarNomeResponsavel, alterarMovimento,
     status, aoMudarStatus: (fn) => ouvintesStatus.push(fn),
   };
 })();

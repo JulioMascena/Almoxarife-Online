@@ -1,13 +1,12 @@
 (function () {
-  const { icon, esc, num, empty, openModal, confirm, toast } = UI;
+  const { icon, esc, num, openModal, confirm, toast } = UI;
 
   function render(root) {
     const s = Store.state;
     const resumo = Store.produtosPorCategoria();
     const mes = Store.hoje().slice(0, 7);
     root.innerHTML = `
-      <div class="page-header"><span class="page-header__summary">${s.categorias.length} categoria(s)</span><button class="btn btn-primary" data-add>${icon('plus', 'i-sm')}Adicionar Categoria</button></div>
-      ${s.categorias.length ? `<div class="grid grid-3">${s.categorias.map((c) => {
+      <div class="grid grid-3">${s.categorias.map((c) => {
         const r = resumo.find((x) => x.id === c.id) || { valor: 0, baixos: 0 };
         const baixos = r.baixos;
         const ids = new Set(s.produtos.filter((p) => p.categoriaId === c.id).map((p) => p.id));
@@ -29,11 +28,11 @@
           </div>
           <a class="btn btn-ghost btn-sm" style="align-self:flex-start;margin-left:-10px" href="#/produtos?categoria=${c.id}">Ver produtos →</a>
         </div>`;
-      }).join('')}</div>` : `<div class="card">${empty('Nenhuma categoria ainda.', false, '<button class="btn btn-primary" data-add-empty>Adicionar Categoria</button>')}</div>`}
+      }).join('')}
+        <button type="button" class="card card-add" data-add>${icon('plus')}<span>Adicionar categoria</span></button>
+      </div>
     `;
     root.querySelector('[data-add]').addEventListener('click', () => abrirForm());
-    const e = root.querySelector('[data-add-empty]');
-    if (e) e.addEventListener('click', () => abrirForm());
     root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
       const c = Store.categoria(b.closest('[data-id]').dataset.id);
       if (b.dataset.act === 'editar') return abrirForm(c);

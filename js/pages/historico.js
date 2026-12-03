@@ -1,7 +1,7 @@
 /* Histórico geral: tudo o que aconteceu com o estoque, dia a dia.
    Cadastro de produto, entradas, saídas para a obra, ajustes e exclusões. */
 (function () {
-  const { icon, esc, num, data, hora, empty, confirm, toast } = UI;
+  const { icon, esc, num, data, empty, confirm, toast, openModal } = UI;
   const f = { visao: 'linha', busca: '', tipo: '', produto: '', local: '', funcionario: '', de: '', ate: '', limite: 100 };
 
   function lerUrl() {
@@ -45,38 +45,38 @@
     const locais = [...s.locais].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
 
     root.innerHTML = `
-      <div class="page-header"><span class="page-header__summary">${lista.length} ${lista.length === 1 ? 'movimentação' : 'movimentações'}</span><button class="btn btn-outline" data-csv>${icon('download', 'i-sm')}Exportar CSV</button></div>
       <div class="toolbar history-views">
         <div class="segmented" role="tablist" aria-label="Forma de exibir">
           <button data-visao="linha" class="${f.visao === 'linha' ? 'is-active' : ''}">${icon('clock', 'i-sm')}Linha do tempo</button>
           <button data-visao="produto" class="${f.visao === 'produto' ? 'is-active' : ''}">${icon('box', 'i-sm')}Resumo por produto</button>
         </div>
-        <span class="spacer"></span>
-        <button class="btn btn-outline" data-lote ${s.produtos.length ? '' : 'disabled'}>${icon('upload', 'i-sm')}Lançar em lote</button>
+        <div class="toolbar-actions">
+          ${temFiltro ? '<button class="btn btn-ghost btn-sm" data-limpar>Limpar filtros</button>' : ''}
+          <button class="btn btn-outline" data-csv>${icon('download', 'i-sm')}Exportar CSV</button>
+          <a class="btn btn-outline" href="#/painel?lote">${icon('upload', 'i-sm')}Lançar em lote</a>
+        </div>
       </div>
 
-      <div class="toolbar filter-toolbar">
-        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar produto, pessoa, observação..." value="${esc(f.busca)}" data-busca aria-label="Buscar no histórico"></label>
+      <div class="toolbar filter-toolbar history-filters${f.visao === 'linha' ? ' history-filters--linha' : ''}">
+        <label class="search">${icon('search')}<input class="input" type="search" placeholder="Buscar no histórico…" value="${esc(f.busca)}" data-busca aria-label="Buscar no histórico"></label>
         ${f.visao === 'linha' ? `
-        <label class="field toolbar-filter"><span>Tipo</span><select class="select select-inline" data-f="tipo" aria-label="Tipo">
-          <option value="">Todos os tipos</option>
+        <select class="select toolbar-filter" data-f="tipo" aria-label="Tipo">
+          <option value="">Tipo</option>
           ${Object.entries(Store.TIPOS_MOV).map(([id, t]) => `<option value="${id}" ${f.tipo === id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}
-        </select></label>
-        <label class="field toolbar-filter"><span>Produto</span><select class="select select-inline" data-f="produto" aria-label="Produto">
-          <option value="">Todos os produtos</option>
+        </select>
+        <select class="select toolbar-filter" data-f="produto" aria-label="Produto">
+          <option value="">Produtos</option>
           ${produtosDoHistorico().map(([id, nome]) => `<option value="${id}" ${f.produto === id ? 'selected' : ''}>${esc(nome)}${Store.produto(id) ? '' : ' (excluído)'}</option>`).join('')}
-        </select></label>
-        <label class="field toolbar-filter"><span>Local</span><select class="select select-inline" data-f="local" aria-label="Local">
-          <option value="">Todos os locais</option>
+        </select>
+        <select class="select toolbar-filter" data-f="local" aria-label="Local">
+          <option value="">Locais</option>
           ${locais.map((l) => `<option value="${l.id}" ${f.local === l.id ? 'selected' : ''}>${esc(l.nome)}</option>`).join('')}
-        </select></label>
-        <label class="field toolbar-filter"><span>Funcionário</span><select class="select select-inline" data-f="funcionario" aria-label="Funcionário">
-          <option value="">Todos os funcionários</option>
+        </select>
+        <select class="select toolbar-filter" data-f="funcionario" aria-label="Funcionário">
+          <option value="">Funcionários</option>
           ${funcs.map((x) => `<option value="${x.id}" ${f.funcionario === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}
-        </select></label>` : ''}
-        <label class="field toolbar-filter"><span>De</span><input class="input" type="date" value="${esc(f.de)}" data-f="de" aria-label="De" title="De"></label>
-        <label class="field toolbar-filter"><span>Até</span><input class="input" type="date" value="${esc(f.ate)}" data-f="ate" aria-label="Até" title="Até"></label>
-        ${temFiltro ? '<button class="btn btn-ghost btn-sm" data-limpar>Limpar filtros</button>' : ''}
+        </select>` : ''}
+        ${UI.calendario({ inicio: f.de, fim: f.ate, intervalo: true })}
       </div>
 
       ${f.visao === 'linha' ? `
@@ -94,6 +94,11 @@
 
     root.querySelectorAll('[data-visao]').forEach((b) => b.addEventListener('click', () => { f.visao = b.dataset.visao; App.render(); }));
     root.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('change', () => { f[el.dataset.f] = el.value; f.limite = 100; App.render(); }));
+    root.querySelector('[data-calendario]').addEventListener('periodoalterado', (e) => {
+      Object.assign(f, { de: e.detail.inicio, ate: e.detail.fim, limite: 100 });
+      App.render();
+      document.querySelector('#content [data-abrir-calendario]')?.focus();
+    });
     let t;
     root.querySelector('[data-busca]').addEventListener('input', (e) => {
       clearTimeout(t);
@@ -107,9 +112,9 @@
     if (lim) lim.addEventListener('click', () => { Object.assign(f, { busca: '', tipo: '', produto: '', local: '', funcionario: '', de: '', ate: '', limite: 100 }); App.render(); });
     const mais = root.querySelector('[data-mais]');
     if (mais) mais.addEventListener('click', () => { f.limite += 200; App.render(); });
-    root.querySelector('[data-lote]').addEventListener('click', () => Pages.lote.abrir());
     root.querySelector('[data-csv]').addEventListener('click', () => exportar(f.visao === 'linha' ? lista : null));
     root.querySelectorAll('[data-desfazer]').forEach((b) => b.addEventListener('click', () => desfazer(b.dataset.desfazer)));
+    root.querySelectorAll('[data-editar-mov]').forEach((b) => b.addEventListener('click', () => editar(b.dataset.editarMov)));
   }
 
   function stat(label, valor, hint, cls) {
@@ -185,7 +190,7 @@
         <td>${m.tipo === 'saida' ? esc(Store.nomeLocal(m) || '—') : '<span class="muted">Almoxarifado</span>'}</td>
         <td>${m.funcionarioId && Store.funcionario(m.funcionarioId) ? `<a class="hist-link" href="#/historico?funcionario=${m.funcionarioId}">${esc(m.responsavel)}</a>` : esc(m.responsavel || '—')}</td>
         <td class="muted" style="max-width:220px">${esc(m.obs || '')}</td>
-        <td class="actions">${Store.podeDesfazer(m) ? `<button class="icon-btn del" data-desfazer="${m.id}" title="Desfazer este lançamento" aria-label="Desfazer lançamento">${icon('trash', 'i-sm')}</button>` : ''}</td>
+        <td class="actions">${Store.podeDesfazer(m) ? `<button class="icon-btn" data-editar-mov="${esc(m.id)}" title="Editar lançamento" aria-label="Editar lançamento">${icon('edit', 'i-sm')}</button><button class="icon-btn del" data-desfazer="${esc(m.id)}" title="Desfazer este lançamento" aria-label="Desfazer lançamento">${icon('trash', 'i-sm')}</button>` : ''}</td>
       </tr>`;
   }
 
@@ -215,7 +220,7 @@
             </tr>`).join('')}
           </tbody>
         </table></div>
-        <div style="padding:12px 16px;border-top:1px solid var(--border);font-size:13px" class="muted">${linhas.length} produto(s)${f.de || f.ate ? ' · entradas, saídas e ajustes contam só o período escolhido' : ''}</div>
+        ${f.de || f.ate ? '<div style="padding:12px 16px;border-top:1px solid var(--border);font-size:13px" class="muted">Entradas, saídas e ajustes contam só o período escolhido.</div>' : ''}
       </div>`;
   }
 
@@ -238,6 +243,38 @@
     return r;
   }
 
+  function editar(id) {
+    const mov = Store.state.movimentos.find((m) => m.id === id);
+    if (!mov) return;
+    openModal({
+      title: 'Editar lançamento',
+      body: `<p><strong>${esc(mov.produtoNome)}</strong> · ${esc(Store.TIPOS_MOV[mov.tipo].nome)}</p>
+        <form class="form" id="f-editar-mov">
+          ${UI.calendario({ inicio: mov.data || Store.hoje(), obrigatorio: true })}
+          <label class="field"><span>Hora</span>${UI.campoHora('hist-hora', Store.horaDe(mov))}</label>
+          <label class="field"><span>Observação</span><textarea class="input" name="obs">${esc(mov.obs || '')}</textarea></label>
+          <p class="login__erro" data-erro role="alert"></p>
+        </form>`,
+      footer: '<button class="btn btn-outline" data-close>Cancelar</button><button class="btn btn-primary" type="submit" form="f-editar-mov">Salvar alterações</button>',
+      onMount(el, close) {
+        el.querySelector('form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const campos = e.currentTarget.elements;
+          const botao = el.querySelector('[type=submit]');
+          botao.disabled = true;
+          try {
+            await Store.editarMov(mov, { data: campos.data.value, hora: campos.hora.value, obs: campos.obs.value.trim() });
+            close();
+            toast('Lançamento atualizado.');
+          } catch (erro) {
+            el.querySelector('[data-erro]').textContent = erro.message;
+            botao.disabled = false;
+          }
+        });
+      },
+    });
+  }
+
   async function desfazer(id) {
     const m = Store.state.movimentos.find((x) => x.id === id);
     if (!m) return;
@@ -245,7 +282,7 @@
     const efeito = m.tipo === 'saida' ? `${num(m.quantidade)} ${esc(m.unidade)} voltam para o estoque` : `${num(Math.abs(m.quantidade))} ${esc(m.unidade)} ${m.tipo === 'ajuste' && m.quantidade < 0 ? 'voltam para' : 'saem do'} estoque`;
     const ok = await confirm({ title: `Desfazer ${t.nome.toLowerCase()}?`, message: `${esc(t.nome)} de <b>${esc(m.produtoNome)}</b> em ${data(m.data)} será apagada do histórico e ${efeito}. Use isso só para corrigir um lançamento errado.`, confirmText: 'Desfazer', danger: true });
     if (!ok) return;
-    try { Store.excluirMov(id); toast('Lançamento desfeito.'); } catch (e) { toast(e.message, { error: true }); }
+    try { if (await Store.excluirMov(id)) toast('Lançamento desfeito.'); } catch (e) { toast(e.message, { error: true }); }
   }
 
   function exportar(lista) {

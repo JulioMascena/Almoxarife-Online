@@ -11,8 +11,10 @@ service cloud.firestore {
     }
     function member(obraId) {
       return verified() && exists(/databases/$(database)/documents/obras/$(obraId))
-        && email() in get(/databases/$(database)/documents/obras/$(obraId)).data.usuarios;
+        && (email() in get(/databases/$(database)/documents/obras/$(obraId)).data.usuarios
+          || responsible(get(/databases/$(database)/documents/obras/$(obraId)).data));
     }
+    function responsible(work) { return verified() && work.get('responsavelEmail', '') == email(); }
     function companyManager(empresaId) {
       return verified() && empresaId is string
         && exists(/databases/$(database)/documents/empresas/$(empresaId))
@@ -24,19 +26,41 @@ service cloud.firestore {
     function manageWorkAfter(obraId) {
       return admin() || companyManager(getAfter(/databases/$(database)/documents/obras/$(obraId)).data.empresaId);
     }
-    function access(obraId) { return manageWork(obraId) || member(obraId); }
+    function workExists(obraId) {
+      return exists(/databases/$(database)/documents/obras/$(obraId))
+        && exists(/databases/$(database)/documents/empresas/$(get(/databases/$(database)/documents/obras/$(obraId)).data.empresaId));
+    }
+    function deletingWork(obraId) {
+      return get(/databases/$(database)/documents/obras/$(obraId)).data.get('excluindo', false)
+        || get(/databases/$(database)/documents/empresas/$(get(/databases/$(database)/documents/obras/$(obraId)).data.empresaId)).data.get('excluindo', false);
+    }
+    function access(obraId) {
+      return workExists(obraId) && (manageWork(obraId) || (!deletingWork(obraId) && member(obraId)));
+    }
+    function dataWrite(obraId) { return access(obraId) && !deletingWork(obraId); }
     function dataCollection(col) {
       return col in ['categorias', 'produtos', 'locais', 'funcionarios', 'movimentos'];
     }
     function validWork() {
-      return request.resource.data.keys().hasOnly(['nome', 'endereco', 'responsavel', 'teste', 'criadoEm', 'usuarios', 'empresaId'])
+      return request.resource.data.keys().hasOnly(['nome', 'endereco', 'responsavel', 'responsavelEmail', 'responsavelNomeConta', 'teste', 'criadoEm', 'usuarios', 'empresaId', 'empresaNome'])
+        && (request.resource.data.get('responsavelNomeConta', null) == null
+          || (request.resource.data.responsavelNomeConta is string && request.resource.data.responsavelNomeConta.size() <= 100))
+        && request.resource.data.get('empresaNome', '') is string
+        && request.resource.data.get('empresaNome', '').size() <= 100
+        && request.resource.data.get('responsavelEmail', '') is string
+        && request.resource.data.get('responsavelEmail', '').size() <= 254
         && request.resource.data.nome is string && request.resource.data.nome.size() > 0 && request.resource.data.nome.size() <= 100
         && request.resource.data.endereco is string && request.resource.data.endereco.size() <= 250
         && request.resource.data.responsavel is string && request.resource.data.responsavel.size() <= 100
         && request.resource.data.teste is bool && request.resource.data.criadoEm is number
         && request.resource.data.usuarios is list && request.resource.data.usuarios.size() <= 100
         && request.resource.data.empresaId is string
-        && exists(/databases/$(database)/documents/empresas/$(request.resource.data.empresaId));
+        && exists(/databases/$(database)/documents/empresas/$(request.resource.data.empresaId))
+        && !get(/databases/$(database)/documents/empresas/$(request.resource.data.empresaId)).data.get('excluindo', false);
+    }
+    function companyNameMatches() {
+      return request.resource.data.empresaNome
+        == get(/databases/$(database)/documents/empresas/$(request.resource.data.empresaId)).data.nome;
     }
     function configWrite(obraId) {
       return manageWorkAfter(obraId) || (member(obraId) && request.resource.data.obraNome == resource.data.obraNome
@@ -54,29 +78,53 @@ service cloud.firestore {
       }
       allow read: if admin() || (verified() && resource.data.responsavelEmail == email());
       allow create: if admin() && validCompany();
-      allow update: if validCompany() &&
+      allow update: if (!resource.data.get('excluindo', false) && validCompany() &&
         ((admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'responsavelEmail']))
-          || (companyManager(empresaId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome'])));
+          || (companyManager(empresaId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome']))))
+        || (admin() && request.resource.data.excluindo == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['excluindo']));
+      allow delete: if admin() && resource.data.get('excluindo', false);
     }
     match /config/geral {
       allow read: if access('principal');
-      allow write: if configWrite('principal');
+      allow create, update: if workExists('principal') && !deletingWork('principal') && configWrite('principal');
+      allow delete: if workExists('principal') && deletingWork('principal') && manageWork('principal');
     }
     match /obras/{obraId} {
-      allow read: if admin() || companyManager(resource.data.empresaId) || (verified() && email() in resource.data.usuarios);
-      allow create: if validWork() && (admin() || companyManager(request.resource.data.empresaId));
-      allow update: if manageWork(obraId) && validWork()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'endereco', 'responsavel', 'usuarios']);
+      allow read: if admin() || companyManager(resource.data.empresaId) || responsible(resource.data) || (verified() && email() in resource.data.usuarios);
+      allow create: if validWork() && (admin() || companyManager(request.resource.data.empresaId))
+        && request.resource.data.get('responsavelNomeConta', null) == null
+        && (request.resource.data.get('responsavelEmail', '') == '' || companyManager(request.resource.data.empresaId))
+        && (!('empresaNome' in request.resource.data) || companyNameMatches());
+      allow update: if manageWork(obraId) &&
+        ((!resource.data.get('excluindo', false) && validWork()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'endereco', 'responsavel', 'responsavelEmail', 'responsavelNomeConta', 'usuarios', 'empresaNome'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['responsavelEmail', 'responsavelNomeConta'])
+            || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['responsavelEmail'])
+              && companyManager(resource.data.empresaId) && request.resource.data.get('responsavelNomeConta', null) == null))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['empresaNome']) || companyNameMatches()))
+        || (request.resource.data.excluindo == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['excluindo'])));
+      allow update: if responsible(resource.data) && !resource.data.get('excluindo', false)
+        && validWork() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usuarios', 'responsavelNomeConta']);
+      allow delete: if manageWork(obraId) && resource.data.get('excluindo', false);
       match /{col}/{docId} {
         allow read: if access(obraId) && (dataCollection(col) || (col == 'config' && docId == 'geral'));
-        allow write: if existsAfter(/databases/$(database)/documents/obras/$(obraId))
+        allow create, update: if existsAfter(/databases/$(database)/documents/obras/$(obraId))
+          && !getAfter(/databases/$(database)/documents/obras/$(obraId)).data.get('excluindo', false)
+          && !getAfter(/databases/$(database)/documents/empresas/$(getAfter(/databases/$(database)/documents/obras/$(obraId)).data.empresaId)).data.get('excluindo', false)
           && ((dataCollection(col) && (manageWorkAfter(obraId) || member(obraId)))
             || (col == 'config' && docId == 'geral' && configWrite(obraId)));
+        allow delete: if workExists(obraId) && (dataCollection(col) || (col == 'config' && docId == 'geral'))
+          && ((col == 'config' || deletingWork(obraId)) ? manageWork(obraId) : access(obraId));
       }
     }
     // Original records retain their paths but inherit principal-work permissions.
     match /{col}/{docId} {
-      allow read, write: if dataCollection(col) && access('principal');
+      allow read: if dataCollection(col) && access('principal');
+      allow create, update: if dataCollection(col) && dataWrite('principal');
+      allow delete: if dataCollection(col) && workExists('principal')
+        && (deletingWork('principal') ? manageWork('principal') : access('principal'));
     }
     // Legacy shared-login documents and all other paths are denied.
   }

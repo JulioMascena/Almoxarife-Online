@@ -155,27 +155,16 @@
   }
 
   /* ---------- Modal ---------- */
-  function abrir() {
-    const nProd = Store.state.produtos.length;
+  function abrir(arquivo) {
     const m = openModal({
-      title: 'Movimentações em Lote',
+      title: 'Conferir movimentações em lote',
       wide: true,
       body: `
-        <div class="lote-steps">
-          <div class="lote-step">
-            <h4><span>1</span>Baixe o modelo</h4>
-            <p>Planilha com os ${nProd} produtos já listados (código e nome). Preencha a <b>quantidade</b> só nas linhas que tiveram movimento; linhas sem quantidade são ignoradas. Repita a linha do produto se ele saiu mais de uma vez.</p>
-            <div class="btn-row">
-              <button class="btn btn-primary btn-sm" data-modelo>${icon('download', 'i-sm')}Baixar modelo CSV</button>
-              <button class="btn btn-outline btn-sm" data-listas>${icon('download', 'i-sm')}Lista de funcionários e locais</button>
-            </div>
-          </div>
-          <div class="lote-step">
-            <h4><span>2</span>Importe preenchido</h4>
-            <p><b>tipo</b>: saida ou entrada · <b>data</b>: dd/mm/aaaa (vazio = hoje) · <b>hora</b>: hh:mm · Na saída, <b>funcionario</b> e <b>local</b> são obrigatórios e precisam estar cadastrados (para apartamento pode escrever só o número, ex.: 1901).</p>
-            <button class="btn btn-outline btn-sm" data-escolher>${icon('upload', 'i-sm')}Escolher arquivo CSV</button>
-            <input type="file" accept=".csv,text/csv" hidden data-arquivo>
-          </div>
+        <p class="muted">Confira as linhas antes de importar. Use <b>entrada</b> ou <b>saida</b>, datas em DD/MM/AAAA e horas em 24h. Para saídas, informe um funcionário e um local cadastrados.</p>
+        <div class="btn-row lote-arquivos">
+          <button class="btn btn-outline btn-sm" data-escolher>${icon('upload', 'i-sm')}Escolher outro CSV</button>
+          <button class="btn btn-outline btn-sm" data-listas>${icon('download', 'i-sm')}Baixar lista de funcionários e locais</button>
+          <input type="file" accept=".csv,text/csv" hidden data-arquivo>
         </div>
         <div data-resultado></div>`,
       footer: `<button class="btn btn-outline" data-close>Fechar</button><button class="btn btn-primary" data-importar disabled>Importar</button>`,
@@ -183,22 +172,29 @@
     const el = m.el;
     el.querySelector('.modal').classList.add('modal--xl');
     let conferido = null;
-    el.querySelector('[data-modelo]').addEventListener('click', baixarModelo);
     el.querySelector('[data-listas]').addEventListener('click', baixarListas);
     el.querySelector('[data-escolher]').addEventListener('click', () => el.querySelector('[data-arquivo]').click());
-    el.querySelector('[data-arquivo]').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      e.target.value = '';
-      if (!file) return;
+    function mostrarErro(mensagem) {
+      conferido = null;
+      el.querySelector('[data-resultado]').innerHTML = `<div class="alert-banner" style="background:var(--danger-soft);color:var(--danger)">${icon('alert')}<span>${esc(mensagem)}</span></div>`;
+      el.querySelector('[data-importar]').disabled = true;
+    }
+    async function carregarArquivo(file) {
+      if (!/\.csv$/i.test(file.name)) {
+        mostrarErro('Envie um arquivo .csv. Se estiver usando Excel, salve como CSV UTF-8.');
+        return;
+      }
       try {
         conferido = conferir(await file.text());
         mostrar(el, conferido, file.name);
-      } catch (err) {
-        conferido = null;
-        el.querySelector('[data-resultado]').innerHTML = `<div class="alert-banner" style="background:var(--danger-soft);color:var(--danger)">${icon('alert')}<span>${esc(err.message)}</span></div>`;
-        el.querySelector('[data-importar]').disabled = true;
-      }
+      } catch (err) { mostrarErro(err.message); }
+    }
+    el.querySelector('[data-arquivo]').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (file) carregarArquivo(file);
     });
+    if (arquivo) carregarArquivo(arquivo);
     el.querySelector('[data-importar]').addEventListener('click', () => {
       if (!conferido) return;
       const ok = conferido.linhas.filter((L) => !L.erros.length).sort(conferido.ordem);
@@ -255,5 +251,5 @@
     });
   }
 
-  Pages.lote = { abrir, conferir };
+  Pages.lote = { abrir, conferir, baixarModelo };
 })();
