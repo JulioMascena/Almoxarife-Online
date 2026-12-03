@@ -16,6 +16,7 @@ const vm = require('node:vm');
     signOut: async () => calls.push('signout'),
   };
   const db = { enablePersistence: async () => {}, collection: name => ({ where: () => ({ get: async () => ({ docs: [] }) }), doc: id => ({ get: async () => {
+    if (name === 'obras') return { exists: true, data: () => ({ empresaId: 'other-company', usuarios: ['member@example.com'] }) };
     assert.equal(name, 'config'); assert.equal(id, 'permissoes'); reads++;
     return { exists: true, data: () => ({ adminEmails: ['admin@example.com', 'second@example.com'] }) };
   } }) }) };

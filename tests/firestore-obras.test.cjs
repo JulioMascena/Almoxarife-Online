@@ -30,6 +30,11 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
     const owner = env.authenticatedContext('owner', { email: 'admin@example.com', email_verified: true }).firestore();
     const other = env.authenticatedContext('intruder').firestore();
     const anon = env.unauthenticatedContext().firestore();
+    async function countDocuments(path) {
+      let count;
+      await env.withSecurityRulesDisabled(async ctx => { count = (await getDocs(collection(ctx.firestore(), path))).size; });
+      return count;
+    }
     await assertFails(getDocs(collection(anon, 'obras')));
     await assertFails(getDoc(doc(other, 'produtos/legado')));
 
@@ -80,7 +85,9 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
         navigator: { onLine: true }, location: { search: id ? '?obra=' + id : '' },
         localStorage: { getItem: k => prefs.get(k), setItem: (k, v) => prefs.set(k, v) },
         fetch: async () => ({ ok: false }), addEventListener: () => {},
-        firebase: { initializeApp: () => {}, auth: () => ({}), firestore: Object.assign(() => database, { FieldValue: fieldValue }) } });
+        firebase: { initializeApp: () => {}, auth: () => ({}), firestore: Object.assign(() => database, {
+          FieldValue: fieldValue, FieldPath: firebase.firestore.FieldPath,
+        }) } });
       ctx.window = ctx;
       vm.runInContext(fs.readFileSync('js/store.js', 'utf8'), ctx);
       vm.runInContext(fs.readFileSync('js/nuvem.js', 'utf8'), ctx);
@@ -96,6 +103,7 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
     await a.Nuvem.enviar([{ t: 'set', col: 'produtos', id: 'material', dados: { nome: 'Cimento', quantidade: 12 } }]);
     await b.Nuvem.enviar([{ t: 'set', col: 'produtos', id: 'material', dados: { nome: 'Cimento', quantidade: 4 } }]);
     await a.Nuvem.enviar([{ t: 'inc', col: 'produtos', id: 'material', campo: 'quantidade', valor: -2 }, { t: 'movAdd', mov: { id: 'mov1', data: '2026-11-20', tipo: 'saida', produtoId: 'material', quantidade: 2 } }]);
+    assert.equal((await getDoc(doc(owner, 'obras/' + aId))).data().empresaNome, (await getDoc(doc(owner, 'empresas/empresa-a'))).data().nome);
     assert.equal((await getDoc(doc(owner, `obras/${aId}/produtos/material`))).data().quantidade, 10);
     assert.equal((await getDoc(doc(owner, `obras/${bId}/produtos/material`))).data().quantidade, 4);
     assert.equal((await getDoc(doc(owner, 'produtos/legado'))).data().quantidade, 10);
@@ -134,6 +142,16 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
     await assert.rejects(manager.Nuvem.salvarObra(bId, { nome: 'Invadir B' }));
     await assert.rejects(manager.Nuvem.alterarAcesso(bId, 'gestor-a@example.com', true));
     const managerDb = env.authenticatedContext('manager-a', { email: 'gestor-a@example.com', email_verified: true }).firestore();
+    const deleteId = await manager.Nuvem.criarObra({ nome: 'Excluir própria', empresaId: 'empresa-a' });
+    await assertSucceeds(setDoc(doc(managerDb, `obras/${deleteId}/produtos/remover`), { nome: 'Produto', quantidade: 1 }));
+    await assert.rejects(manager.Nuvem.excluirEmpresa('empresa-a'), /administradores/);
+    await assert.rejects(manager.Nuvem.excluirObra(bId));
+    await assertFails(deleteDoc(doc(managerDb, 'empresas/empresa-a')));
+    await assertFails(setDoc(doc(managerDb, 'empresas/empresa-a'), { excluindo: true }, { merge: true }));
+    await manager.Nuvem.excluirObra(deleteId);
+    assert.equal((await getDoc(doc(owner, 'obras/' + deleteId))).exists(), false);
+    assert.equal(await countDocuments(`obras/${deleteId}/config`), 0);
+    assert.equal(await countDocuments(`obras/${deleteId}/produtos`), 0);
     assert.equal((await getDocs(query(collection(managerDb, 'empresas'), where('responsavelEmail', '==', 'gestor-a@example.com')))).size, 1);
     await assertSucceeds(getDocs(query(collection(managerDb, 'obras'), where('empresaId', '==', 'empresa-a'))));
     await assertSucceeds(getDoc(doc(managerDb, 'obras/' + aId)));
@@ -199,6 +217,97 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
     await assertFails(deleteDoc(doc(owner, 'obras/teste')));
     await assertFails(setDoc(doc(owner, 'obras/principal'), { nome: 'Duplicada', endereco: '', responsavel: '', teste: false, criadoEm: Date.now() }));
     await assertSucceeds(getDoc(doc(owner, 'produtos/legado')));
+    // A member can maintain operational records but cannot remove works or manage access.
+    const atribuicao = { responsavelEmail: 'responsavel@example.com' };
+    const gestorB = env.authenticatedContext('gestor-b', { email: 'gestor-b@example.com', email_verified: true }).firestore();
+    await assert.rejects(original.Nuvem.salvarObra(bId, { nome: 'Obra B atualizada', ...atribuicao }), /responsável da empresa/);
+    await assertFails(setDoc(doc(owner, 'obras/' + bId), atribuicao, { merge: true }));
+    await assertFails(setDoc(doc(owner, 'obras/com-responsavel'), {
+      nome: 'Obra', endereco: '', responsavel: '', criadoEm: Date.now(), empresaId: 'empresa-b', teste: false, usuarios: [], ...atribuicao,
+    }));
+    await assertFails(setDoc(doc(gestorB, 'obras/' + aId), atribuicao, { merge: true }));
+    await assertSucceeds(setDoc(doc(gestorB, 'obras/' + bId), atribuicao, { merge: true }));
+    await assertFails(setDoc(doc(owner, 'obras/' + bId), { responsavelEmail: '' }, { merge: true }));
+    const responsavel = env.authenticatedContext('responsavel', { email: 'responsavel@example.com', email_verified: true }).firestore();
+    const refResponsavel = (database) => doc(database, 'obras/' + bId);
+    await assertSucceeds(setDoc(refResponsavel(responsavel), { responsavelNomeConta: 'Nome no perfil' }, { merge: true }));
+    assert.equal((await getDoc(refResponsavel(gestorB))).data().responsavelNomeConta, 'Nome no perfil');
+    await assertFails(setDoc(refResponsavel(gestorB), { responsavelNomeConta: 'Outro nome' }, { merge: true }));
+    await assertFails(setDoc(refResponsavel(gestorB), { responsavelEmail: 'novo@example.com' }, { merge: true }));
+    await assertSucceeds(setDoc(refResponsavel(gestorB), { responsavelEmail: 'novo@example.com', responsavelNomeConta: null }, { merge: true }));
+    await assertSucceeds(setDoc(refResponsavel(gestorB), atribuicao, { merge: true }));
+    const outraB = await original.Nuvem.criarObra({ nome: 'Segunda obra B', empresaId: 'empresa-b' });
+    await assertSucceeds(setDoc(doc(gestorB, 'obras/' + outraB), atribuicao, { merge: true }));
+    const obrasResponsavel = query(collection(responsavel, 'obras'), where('responsavelEmail', '==', 'responsavel@example.com'));
+    assert.deepEqual((await getDocs(obrasResponsavel)).docs.map((d) => d.id).sort(), [bId, outraB].sort());
+    for (const [obraId, nome] of [[bId, 'Pátio Norte'], [outraB, 'Garagem Sul']]) {
+      await setDoc(doc(owner, `obras/${obraId}/locais/destino`), { nome });
+      await setDoc(doc(owner, `obras/${obraId}/movimentos/2026-11`), { itens: [{ id: 'saida', localId: 'destino', localNome: nome }] });
+      for (const database of [gestorB, responsavel]) {
+        assert.equal((await getDoc(doc(database, `obras/${obraId}/locais/destino`))).data().nome, nome);
+        assert.equal((await getDoc(doc(database, `obras/${obraId}/movimentos/2026-11`))).data().itens[0].localNome, nome);
+      }
+    }
+    for (const database of [gestorB, responsavel]) {
+      await assertFails(getDocs(collection(database, `obras/${aId}/locais`)));
+      await assertFails(getDocs(collection(database, `obras/${aId}/movimentos`)));
+    }
+    await assertSucceeds(getDoc(doc(responsavel, `obras/${bId}/produtos/material`)));
+    await assertSucceeds(setDoc(doc(responsavel, 'obras/' + bId), { usuarios: ['novo@example.com'] }, { merge: true }));
+    await assertSucceeds(setDoc(doc(responsavel, 'obras/' + bId), { usuarios: [] }, { merge: true }));
+    await assertFails(setDoc(doc(responsavel, 'obras/' + bId), { responsavelEmail: 'novo@example.com' }, { merge: true }));
+    await assertFails(setDoc(doc(responsavel, 'obras/' + bId), { excluindo: true }, { merge: true }));
+    await assertFails(setDoc(doc(responsavel, 'obras/' + aId), { usuarios: ['novo@example.com'] }, { merge: true }));
+    await original.Nuvem.alterarAcesso(bId, 'member@example.com', true);
+    await assertFails(deleteDoc(doc(member, 'obras/' + bId)));
+    await assertFails(setDoc(doc(member, 'obras/' + bId), { excluindo: true }, { merge: true }));
+    await assertFails(deleteDoc(doc(member, `obras/${bId}/config/geral`)));
+    await assertSucceeds(setDoc(doc(member, `obras/${bId}/produtos/operacional`), { nome: 'Operacional', quantidade: 1 }));
+    await assertSucceeds(deleteDoc(doc(member, `obras/${bId}/produtos/operacional`)));
+
+    // More than one batch, failure after the first batch, then retry.
+    const retryId = await original.Nuvem.criarObra({ nome: 'Retomar', empresaId: 'empresa-b' });
+    await env.withSecurityRulesDisabled(async ctx => {
+      const database = ctx.firestore();
+      const { writeBatch } = require('firebase/firestore');
+      const batch = writeBatch(database);
+      for (let i = 0; i < 451; i++) batch.set(doc(database, `obras/${retryId}/produtos/p${i}`), { nome: 'Teste', quantidade: 1 });
+      await batch.commit();
+    });
+    let commits = 0;
+    const flaky = await adapter(bId, 'admin@example.com', { ...sdkDb, batch: () => {
+      const batch = sdkDb.batch();
+      return { ...batch, commit: () => ++commits === 2 ? Promise.reject(new Error('Simulated connection failure')) : batch.commit() };
+    } });
+    await assert.rejects(flaky.Nuvem.excluirObra(retryId), /Simulated/);
+    assert.equal(flaky.Nuvem.status.ocupado, false);
+    assert.equal((await getDoc(doc(owner, 'obras/' + retryId))).data().excluindo, true);
+    assert.equal((await getDocs(collection(owner, `obras/${retryId}/produtos`))).size, 1);
+    await assertFails(setDoc(doc(owner, `obras/${retryId}/produtos/novo`), { nome: 'Bloqueado' }));
+    await assertFails(setDoc(doc(owner, 'obras/' + retryId), { excluindo: false }, { merge: true }));
+    await original.Nuvem.excluirObra(retryId);
+    assert.equal(await countDocuments(`obras/${retryId}/produtos`), 0);
+
+    // Company deletion cascades, including the original work's legacy root paths.
+    original.Nuvem.status.online = false;
+    await assert.rejects(original.Nuvem.excluirEmpresa('empresa-inicial'), /internet/);
+    original.Nuvem.status.online = true;
+    await original.Nuvem.excluirEmpresa('empresa-inicial');
+    assert.equal((await getDoc(doc(owner, 'empresas/empresa-inicial'))).exists(), false);
+    assert.equal((await getDocs(query(collection(owner, 'obras'), where('empresaId', '==', 'empresa-inicial')))).size, 0);
+    assert.equal(await countDocuments('produtos'), 0);
+    await assertFails(getDoc(doc(owner, 'config/geral')));
+    await assertFails(setDoc(doc(owner, 'produtos/ressuscitado'), { nome: 'Negado' }));
+    await assertFails(setDoc(doc(owner, 'config/geral'), { obraNome: 'Negado' }));
+    assert.equal((await getDoc(doc(owner, `obras/${bId}/produtos/material`))).data().quantidade, 4);
+    await setDoc(doc(owner, 'empresas/empresa-b'), { excluindo: true }, { merge: true });
+    await assert.rejects(original.Nuvem.criarObra({ nome: 'Durante exclusão', empresaId: 'empresa-b' }));
+    await assertFails(setDoc(doc(member, `obras/${bId}/produtos/durante-exclusao`), { nome: 'Negado' }));
+    await assertFails(getDoc(doc(member, `obras/${bId}/produtos/material`)));
+    await assertFails(setDoc(doc(owner, 'empresas/empresa-b'), { excluindo: false }, { merge: true }));
+    await original.Nuvem.excluirEmpresa('empresa-b');
+    assert.equal(await countDocuments(`obras/${bId}/produtos`), 0);
+    assert.equal((await getDocs(query(collection(owner, 'obras'), where('empresaId', '==', 'empresa-b')))).size, 0);
     console.log('PASS: real adapters isolate reads, writes, history, backup restoration and seed data; rules reject unauthorized access and invalid scopes; legacy data intact.');
   } finally {
     adapters.forEach(a => { a.pararDeOuvir(); a.pararObras(); });
