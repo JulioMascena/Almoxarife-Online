@@ -98,11 +98,11 @@
     if (!nav) return;
     const porId = new Map(rotas().map((r) => [r.id, r]));
     const links = (ids) => ids.filter((id) => porId.has(id)).map((id) => link(porId.get(id))).join('');
-    const grupo = (nome, ids) => {
+    const grupo = (nome, ids, empresa = false) => {
       const itens = links(ids);
-      return itens ? `<div class="nav-grupo"><span class="nav-grupo__nome">${esc(nome)}</span>${itens}</div>` : '';
+      return itens ? `<div class="nav-grupo"><span class="nav-grupo__nome"${empresa ? ' data-menu-empresa' : ''}>${esc(nome)}</span>${itens}</div>` : '';
     };
-    nav.innerHTML = grupo(empresaSelecionada()?.nome || 'Empresa', gestor() ? ['empresa', 'obras', 'funcionarios'] : [])
+    nav.innerHTML = grupo(empresaSelecionada()?.nome || 'Empresa', gestor() ? ['empresa', 'obras', 'funcionarios'] : [], true)
       + `<div class="nav-grupo"><span class="nav-grupo__nome">${esc(obraSelecionada()?.nome || 'Obra atual')}</span>
         ${links(['painel', 'produtos', 'categorias', 'locais', ...(!gestor() ? ['funcionarios'] : []), 'historico', 'relatorios', ...(!gestor() ? ['obras'] : [])])}
       </div>`
@@ -351,11 +351,13 @@
     const content = document.getElementById('content');
     if (!content || !carregado) return;
     const id = rotaAtual();
-    desenharMenu();
     const rota = rotas().find((r) => r.id === id);
     const obra = obraSelecionada();
     const escopoEmpresa = ['empresa', 'relatorios-empresa'].includes(id);
-    const empresa = escopoEmpresa ? empresaSelecionada() : null;
+    const selecionada = empresaSelecionada();
+    const tituloMenu = document.querySelector('[data-menu-empresa]');
+    if (tituloMenu) tituloMenu.textContent = selecionada?.nome || 'Empresa';
+    const empresa = escopoEmpresa ? selecionada : null;
     const exibirObra = !!obra && (!empresa || empresa.id === obra.empresaId);
     document.querySelector('[data-contexto-empresa]').textContent = empresa?.nome || (obra ? nomeEmpresa(obra) || 'Empresa da obra' : 'Sem obra selecionada');
     const nomeObra = document.querySelector('[data-contexto-obra]');
