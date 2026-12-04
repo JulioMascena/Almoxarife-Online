@@ -20,8 +20,8 @@
   const desligarCatalogo = [];
   const desligarEmpresas = [];
   let catalogoObras = [];
-  const nomesEmSincronizacao = new Set();
-  const nomesResponsaveisEmSincronizacao = new Set();
+  const tentativasNomeEmpresa = new Map();
+  const tentativasNomeResponsavel = new Map();
   let emitirObras = () => {};
   let exclusaoEmCurso = false;
 
@@ -103,6 +103,8 @@
 
   async function conferirAcesso(user) {
     perfil = null;
+    tentativasNomeEmpresa.clear();
+    tentativasNomeResponsavel.clear();
     if (normalizarEmail(user.email).endsWith('@usuarios.almoxarife-online.web.app')) return { loginAntigo: true };
     await user.reload();
     if (!user.emailVerified) return { verificarEmail: true, email: user.email };
@@ -343,16 +345,27 @@
     };
   }
 
+  async function sincronizarNomeObra(id, campo, nome, tentativas) {
+    if (tentativas.get(id)?.nome === nome) return;
+    const tentativa = { nome };
+    tentativas.set(id, tentativa);
+    try {
+      await db.collection('obras').doc(id).update({ [campo]: nome });
+    } catch (erro) {
+      console.warn('Não foi possível sincronizar o campo da obra:', campo, erro.code);
+      // A reversão de uma gravação recusada pode emitir novamente a mesma obra.
+      if (erro.code === 'permission-denied') return;
+    }
+    if (tentativas.get(id) === tentativa) tentativas.delete(id);
+  }
+
   function sincronizarNomesEmpresas(empresas, obras) {
     if (!status.online) return;
     const porId = new Map(empresas.filter((e) => !e.excluindo).map((e) => [e.id, e.nome]));
     for (const obra of obras) {
       const nome = porId.get(obra.empresaId);
-      if (!nome || obra.excluindo || nome === obra.empresaNome || nomesEmSincronizacao.has(obra.id) || !podeGerenciarObra(obra)) continue;
-      nomesEmSincronizacao.add(obra.id);
-      db.collection('obras').doc(obra.id).update({ empresaNome: nome })
-        .catch((erro) => console.warn('Não foi possível atualizar o nome da empresa na obra.', erro.code))
-        .finally(() => nomesEmSincronizacao.delete(obra.id));
+      if (!nome || obra.excluindo || nome === obra.empresaNome || !podeGerenciarObra(obra)) continue;
+      sincronizarNomeObra(obra.id, 'empresaNome', nome, tentativasNomeEmpresa);
     }
   }
 
@@ -360,11 +373,8 @@
     if (!perfil || !status.online) return;
     const nome = perfil.nome?.slice(0, 100) || null;
     for (const obra of obras) {
-      if (obra.excluindo || obra.responsavelEmail !== perfil.email || (obra.responsavelNomeConta || null) === nome || nomesResponsaveisEmSincronizacao.has(obra.id)) continue;
-      nomesResponsaveisEmSincronizacao.add(obra.id);
-      db.collection('obras').doc(obra.id).update({ responsavelNomeConta: nome })
-        .catch((erro) => console.warn('Não foi possível atualizar o nome do responsável na obra.', erro.code))
-        .finally(() => nomesResponsaveisEmSincronizacao.delete(obra.id));
+      if (obra.excluindo || obra.responsavelEmail !== perfil.email || (obra.responsavelNomeConta || null) === nome) continue;
+      sincronizarNomeObra(obra.id, 'responsavelNomeConta', nome, tentativasNomeResponsavel);
     }
   }
 
