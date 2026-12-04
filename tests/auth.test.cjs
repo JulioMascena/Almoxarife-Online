@@ -4,6 +4,7 @@ const vm = require('node:vm');
 
 (async () => {
   const calls = [];
+  const nomeWrites = [];
   let reads = 0;
   const user = { email: 'admin@example.com', emailVerified: false,
     reload: async () => {}, getIdToken: async refresh => { assert.equal(refresh, true); },
@@ -19,8 +20,12 @@ const vm = require('node:vm');
     if (name === 'obras') return { exists: true, data: () => ({ empresaId: 'other-company', usuarios: ['member@example.com'] }) };
     assert.equal(name, 'config'); assert.equal(id, 'permissoes'); reads++;
     return { exists: true, data: () => ({ adminEmails: ['admin@example.com', 'second@example.com'] }) };
+  }, update: async (fields) => {
+    assert.equal(name, 'obras');
+    nomeWrites.push({ ...fields });
+    throw Object.assign(new Error('Obra legada'), { code: 'permission-denied' });
   } }) }) };
-  const ctx = vm.createContext({ console, URLSearchParams, navigator: { onLine: true }, location: { search: '' },
+  const ctx = vm.createContext({ console: { warn: () => {} }, URLSearchParams, navigator: { onLine: true }, location: { search: '' },
     addEventListener: () => {}, fetch: async () => ({ ok: false }),
     firebase: { initializeApp: () => {}, auth: () => auth, firestore: Object.assign(() => db, { FieldValue: {} }) } });
   ctx.window = ctx;
@@ -43,6 +48,16 @@ const vm = require('node:vm');
   user.emailVerified = true;
   const admin = await api.conferirAcesso(user);
   assert.equal(admin.admin, true);
+  const empresa = { id: 'empresa-a', nome: 'Empresa A' };
+  const obra = { id: 'legada', empresaId: empresa.id };
+  api.sincronizarNomesEmpresas([empresa], [obra]);
+  await new Promise(setImmediate);
+  api.sincronizarNomesEmpresas([empresa], [obra]);
+  assert.deepEqual(nomeWrites, [{ empresaNome: 'Empresa A' }], 'denied writes must not repeat when the same catalog is received');
+  api.sincronizarNomesEmpresas([{ ...empresa, nome: 'Novo nome' }], [obra]);
+  await new Promise(setImmediate);
+  assert.deepEqual(nomeWrites.at(-1), { empresaNome: 'Novo nome' });
+
   user.email = 'second@example.com';
   assert.equal((await api.conferirAcesso(user)).admin, true);
   user.email = 'member@example.com';
